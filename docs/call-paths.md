@@ -35,7 +35,7 @@ flowchart TD
 1. **组装配置（`SceneConfig`）**：`main` 根据入口分别调用 `load_scene_config`（`--scene`）、`preset_config`（`--preset`）或直接填模型路径（`--render`）；`apply_render_options` 仅覆盖命令行显式给出的字段，并返回输出文件或待诊断像素。`--inspect` 走最短路径，以 `GltfContent::Geometry` 加载后直接统计网格与实例数。[CLI 入口](../src/main.cpp) · [参数覆盖](../src/cli/render_options.cppm)
 2. **校验并冻结快照（`RenderRequest`）**：`prepare_render` 校验分辨率、材质与灯光组合（例如带阴影的方向光按模式转为阴影图或射线查询）。`many_balls` 在此阶段直接生成 484 个解析球，`final_scene` 则把布局种子交给下一阶段。[配置与校验](../src/config/scene_config.cppm) · [预设](../src/config/presets.cpp) · [Many Balls 生成](../src/config/many_balls.cpp)
 3. **加载场景资产（`ScenePreview`）**：`load_preview` 导入 glTF 或创建空场景，依次挂载材质覆盖、采样目标、`final_scene` 程序几何、解析球、参与介质与可选地面；随后计算包围盒与相机裁剪深度，返回持有 `GltfScene` 本体和 `PreviewView` 的 `ScenePreview`。[场景准备](../src/preview.cppm) · [Final Scene 几何](../src/preview/final_scene.cpp)
-4. **构建渲染器并执行（`PreviewRenderer`）**：`PreviewRenderer` 借用 `GltfScene`，按模式准备阴影图或 BVH / `PathIntegrator`。出图调用 `render` 并经 `write_png` 编码输出；`--pixel` 调用 `diagnose_pixel` → `PreviewRenderer::diagnose` → `print_pixel_report`。[模式配置](../src/preview/shading.cpp) · [PNG 写出](../src/io/image_codec.cpp) · [诊断打印](../src/cli/pixel_report.cpp)
+4. **构建渲染器并执行（`PreviewRenderer`）**：`PreviewRenderer` 借用 `GltfScene`，按模式准备阴影图或 BVH / `PathIntegrator`。出图调用 `render` 并经 `write_png` 编码输出；`--pixel` 调用 `PreviewRenderer::diagnose` → `print_pixel_report`。[模式配置](../src/preview/shading.cpp) · [PNG 写出](../src/io/image_codec.cpp) · [诊断打印](../src/cli/pixel_report.cpp)
 
 ## 3. 场景里的 ID、slot 与借用生命周期
 
@@ -107,7 +107,7 @@ PreviewRenderer::render → PathFrame::render_batch（8×8 tile 并行）
 
 - **相机采样与区间换算**：`trace_primary` 按子像素坐标与种子派生稳定采样键，并按需抽薄透镜光圈与快门时刻；`trace_camera_ray` 将相机视空间裁剪深度转换为射线参数开区间，再交给 `PathIntegrator::accumulate`。
 - **路径迭代断点**：追踪镜面/金属/玻璃反射折射可从 `specular_bounce` 下断点；排查发光网格或玻璃球采样概率可从 `DirectionTargets::density` 下断点。[相机与分批调度](../src/preview/path_frame.cpp) · [路径积分器](../src/path/integrator.cppm) · [采样目标](../src/path/target_sampling.cppm)
-- **分批原子性**：`PathFrame` 保存已完成样本数与各子像素的 `RayRadianceSum`。每批渲染都在私有副本 `next` 上追加下一段连续样本，整批完成后才 `swap` 发布，中途取消不会污染已有画面。CLI 循环批次直至达到目标值，`diagnose` 则直接调用 `trace_primary` 重放 `[0, samples)` 前缀。[分批累积回归](../tests/path_frame_test.cpp)
+- **分批原子性**：`PathFrame` 保存已完成样本数与各子像素的 `RayRadianceSum`。每批渲染都在私有副本 `next` 上追加下一段连续样本，整批完成后才 `swap` 发布，中途取消不会污染已有画面。CLI 循环批次直至达到目标值，`diagnose` 则直接调用 `trace_primary` 重放 `[0, samples)` 前缀。[分批累积回归](../tests/path/path_frame.cpp)
 
 ## 6. Viewer 的双线程协作
 
@@ -126,4 +126,4 @@ PreviewRenderer::render → PathFrame::render_batch（8×8 tile 并行）
 ctest --preset release-local -R "viewer_path_progress|viewer_display_rgb8" -V
 ```
 
-[续算与拾取回归](../tests/viewer_path_progress_test.cpp) · [显示一致性回归](../tests/viewer_display_test.cpp)
+[续算与拾取回归](../tests/viewer/path_progress.cpp) · [显示一致性回归](../tests/viewer/display_rgb8.cpp)

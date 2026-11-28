@@ -1,0 +1,36 @@
+import std;
+
+@case_declarations@
+int main(int argc, char **argv)
+try
+{
+    struct Case
+    {
+        std::string_view name;
+        int (*run)(int, char **);
+    };
+    constexpr Case cases[]{
+@case_entries@    };
+    if (argc >= 2)
+    {
+        for (const auto &entry : cases)
+        {
+            if (entry.name == argv[1])
+            {
+                return entry.run(argc - 1, argv + 1);
+            }
+        }
+    }
+    std::cerr << "Select a case:";
+    for (const auto &entry : cases)
+    {
+        std::cerr << ' ' << entry.name;
+    }
+    std::cerr << '\n';
+    return 1;
+}
+catch (const std::exception &error)
+{
+    std::cerr << argv[1] << ": " << error.what() << '\n';
+    return 1;
+}

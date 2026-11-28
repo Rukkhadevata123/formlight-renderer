@@ -72,7 +72,7 @@ $$
 T_{\text{vol}} = c^{d / D}
 $$
 
-其中 $c$ 为 `attenuationColor`、$D$ 为世界单位 `attenuationDistance`（省略时默认无穷大，衰减因子为 `1`，例如黑棋兵的青绿色来自界面底色而非吸收）。在回归夹具中（$n = 2$、$c = (0.25, 0.5, 1)$、$D = 0.5$，正入射世界路程约 `0.502`），计入界面反射后白色背景透出线性 RGB `(0.2210, 0.4432, 0.8889)`。[棋兵实拍](scenes.md#棋兵的厚玻璃) · [解析值回归](../tests/blend_layers_test.cpp) · [Khronos 体积规范](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_volume)
+其中 $c$ 为 `attenuationColor`、$D$ 为世界单位 `attenuationDistance`（省略时默认无穷大，衰减因子为 `1`，例如黑棋兵的青绿色来自界面底色而非吸收）。在回归夹具中（$n = 2$、$c = (0.25, 0.5, 1)$、$D = 0.5$，正入射世界路程约 `0.502`），计入界面反射后白色背景透出线性 RGB `(0.2210, 0.4432, 0.8889)`。[棋兵实拍](scenes.md#棋兵的厚玻璃) · [解析值回归](../tests/raster/transmission_layers.cpp) · [Khronos 体积规范](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_volume)
 
 光栅/混合预览仅做单次入射折射估算（采样点落到视口外或邻域被前景挡住时退回当前像素背景；交叠透明层只能读取上一轮已完成的背景；阴影沿原灯光直线累乘透过率）。若要观察真实的双界面折射、内部全反射与焦散，请使用 `path` 模式的实体玻璃场景。[Cornell 玻璃场景](../scenes/path/cornell-glass.toml)
 
@@ -129,7 +129,7 @@ $$
 .\build\release\formlight-renderer.exe --scene scenes/lighting/box-area-light.toml --mode path --seed 7 --light-samples 64 --pixel 85 310
 ```
 
-诊断报告中的第 0 条线段指向世界坐标 `(3.260451, 3, 0.0982472)`，被实例 1、图元 0 遮挡；替换 `--light-samples` 与 `--seed` 即可复现整张表。[逐样本对照测试](../tests/path_direct_light_test.cpp)
+诊断报告中的第 0 条线段指向世界坐标 `(3.260451, 3, 0.0982472)`，被实例 1、图元 0 遮挡；替换 `--light-samples` 与 `--seed` 即可复现整张表。[逐样本对照测试](../tests/path/path_direct_light.cpp)
 
 ## 3. 路径反弹、散射权重与参与介质
 
@@ -146,7 +146,7 @@ $$
 
 - **发光三角网格**：按世界空间面积抽选三角形并在面内均匀取点，面积密度换算成立体角密度时乘 $r^2 / |\cos\theta_y|$；若同一方向穿过多个目标，密度对所有可能产生该方向的目标求和。
 - **指定玻璃球目标**：按解析球或网格包围球张开的立体角抽方向，射线发射后仍由 BVH 真实求交并经历折射。
-- **空目标回退与方差实测**：目标集为空时自动退回纯余弦半球。在 Cornell 白色后墙的固定探针上（128 路径、64 种子），启用混合采样后左侧一次反弹 RMS 误差由约 `0.098` 降至 `0.020`。[网格灯采样](../src/path/emitter_sampling.cppm) · [目标方向密度](../src/path/target_sampling.cppm) · [Cornell 数值对照](../tests/cornell_diffuse_test.cpp)
+- **空目标回退与方差实测**：目标集为空时自动退回纯余弦半球。在 Cornell 白色后墙的固定探针上（128 路径、64 种子），启用混合采样后左侧一次反弹 RMS 误差由约 `0.098` 降至 `0.020`。[网格灯采样](../src/path/emitter_sampling.cppm) · [目标方向密度](../src/path/target_sampling.cppm) · [Cornell 数值对照](../tests/path/cornell_diffuse.cpp)
 
 ### 镜面、模糊金属与电介质玻璃
 
@@ -191,7 +191,7 @@ $$
 | `(48, 89)`（靠红墙） | `0.21859` | `(0.39447, 0.29197, 0.27657)` |
 | `(143, 89)`（靠绿墙） | `0.22391` | `(0.31329, 0.36560, 0.28244)` |
 
-将 `path` 的 `--max-bounces` 设为 `0` 做直接光合流验证：`192×192`（共 36,864 像素）中有 **36,807** 个像素的线性 RGB 与 `hybrid` 完全一致。其余 **57** 个像素全落在侧墙与地板的共享边上（红墙侧 30 个、绿墙侧 27 个）；例如在 `(23, 168)`，光栅覆盖规则选中红墙而主射线命中地板，两者视深均为 `3.84558`。[合流回归测试](../tests/path_direct_light_test.cpp)
+将 `path` 的 `--max-bounces` 设为 `0` 做直接光合流验证：`192×192`（共 36,864 像素）中有 **36,807** 个像素的线性 RGB 与 `hybrid` 完全一致。其余 **57** 个像素全落在侧墙与地板的共享边上（红墙侧 30 个、绿墙侧 27 个）；例如在 `(23, 168)`，光栅覆盖规则选中红墙而主射线命中地板，两者视深均为 `3.84558`。[合流回归测试](../tests/path/path_direct_light.cpp)
 
 ```powershell
 $cli = ".\build\release\formlight-renderer.exe"
@@ -204,10 +204,10 @@ $scene = "scenes/lighting/color-bleed-room.toml"
 
 ## 5. SSAA、分批累积与显示变换
 
-- **超采样与分批确定性**：`ssaa = 2` 将每个输出像素划分为 2×2 子像素，每个子像素独立累积 `path_samples` 条路径并在线性空间求均值，再等权合成输出像素。在针孔、静止快门且无介质场景中，同一批次内各路径复用首命中；开启光圈、快门或存在介质时，每条路径独立发射主射线。并行渲染按 8×8 tile 划分输出像素，各子像素严格按样本序号累加，因此拆成多批渲染与一次算完的结果逐像素完全一致。[分批累积](../src/preview/path_frame.cpp) · [分批回归](../tests/path_frame_test.cpp)
+- **超采样与分批确定性**：`ssaa = 2` 将每个输出像素划分为 2×2 子像素，每个子像素独立累积 `path_samples` 条路径并在线性空间求均值，再等权合成输出像素。在针孔、静止快门且无介质场景中，同一批次内各路径复用首命中；开启光圈、快门或存在介质时，每条路径独立发射主射线。并行渲染按 8×8 tile 划分输出像素，各子像素严格按样本序号累加，因此拆成多批渲染与一次算完的结果逐像素完全一致。[分批累积](../src/preview/path_frame.cpp) · [分批回归](../tests/path/path_frame.cpp)
 - **从线性 HDR 到 8 位输出**：`ColorImage` 始终保存线性浮点 RGBA。显示前依次执行：
   1. 曝光缩放：$x' = x \cdot 2^{\text{EV}}$；
   2. 色调映射：`Clip` 逐通道截断到 $[0, 1]$，`Reinhard` 按 $\frac{x'}{1 + x'}$ 压缩高光；
   3. sRGB 传输函数编码并舍入为 8 位整数。
 
-  CLI 将三通道写出为 PNG，Viewer 将完全相同的 RGB 与不透明 alpha 写入 SDL 纹理。[显示变换](../src/image.cppm) · [CLI 与 Viewer 逐像素对照](../tests/viewer_display_test.cpp)
+  CLI 将三通道写出为 PNG，Viewer 将完全相同的 RGB 与不透明 alpha 写入 SDL 纹理。[显示变换](../src/image.cppm) · [CLI 与 Viewer 逐像素对照](../tests/viewer/display_rgb8.cpp)

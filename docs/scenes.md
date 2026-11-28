@@ -61,35 +61,35 @@ $cli = ".\build\release\formlight-renderer.exe"
   & $cli --scene $room --max-bounces 1 --path-samples 2048 --output build/release/cornell-direct.png
   & $cli --scene $room --max-bounces 3 --path-samples 2048 --output build/release/cornell-bounces.png
   ```
-- **玻璃折射与方向采样目标（`cornell-glass.toml`）**：通过 `[[scene.path_materials]]` 将 glTF 材质 `4` 指定为 `type = "dielectric"`、`ior = 1.5`（改成 `type = "mirror"` 并去掉 `ior` 即可切换为理想镜面）。配置 `scene.sampling_targets = [1]` 把玻璃球加入方向采样后，漫反射路径的提议概率变为 **1/2 余弦半球、1/4 顶灯、1/4 玻璃球包围球**。在每种子 128 路径、64 个种子下的地面三探针对照中，球底红通道综合 RMS 误差由 `0.264` 降至 `0.232`，球外对照点则由 `0.028` 升至 `0.045`。[光学回归](../tests/path_specular_test.cpp) · [焦散对照](../tests/cornell_caustic_test.cpp)
-- **网格球 vs 解析球（`cornell-analytic.toml`）**：使用 `[[scene.spheres]]` 在世界坐标中放置解析玻璃球并启用 `sampling_target = true`。在像素 `(46, 96)` 对比，解析球视深为 `3.32187887`，网格球为 `3.32302275`。如果需要与 `hybrid` 做逐样本直接光核对，请使用带显式矩形灯的 `color-bleed-room.toml`。[球体求交](../tests/sphere_query_test.cpp)
+- **玻璃折射与方向采样目标（`cornell-glass.toml`）**：通过 `[[scene.path_materials]]` 将 glTF 材质 `4` 指定为 `type = "dielectric"`、`ior = 1.5`（改成 `type = "mirror"` 并去掉 `ior` 即可切换为理想镜面）。配置 `scene.sampling_targets = [1]` 把玻璃球加入方向采样后，漫反射路径的提议概率变为 **1/2 余弦半球、1/4 顶灯、1/4 玻璃球包围球**。在每种子 128 路径、64 个种子下的地面三探针对照中，球底红通道综合 RMS 误差由 `0.264` 降至 `0.232`，球外对照点则由 `0.028` 升至 `0.045`。[光学回归](../tests/path/path_specular.cpp) · [焦散对照](../tests/path/cornell_caustic.cpp)
+- **网格球 vs 解析球（`cornell-analytic.toml`）**：使用 `[[scene.spheres]]` 在世界坐标中放置解析玻璃球并启用 `sampling_target = true`。在像素 `(46, 96)` 对比，解析球视深为 `3.32187887`，网格球为 `3.32302275`。如果需要与 `hybrid` 做逐样本直接光核对，请使用带显式矩形灯的 `color-bleed-room.toml`。[球体求交](../tests/core/sphere_query.cpp)
 
 ### 3.2 Many Balls 与物理相机（景深、运动模糊）
 
-- **场景布局**：默认 `--scene-seed 42` 生成 480 个静止小球（其中 73 个模糊金属球的 `fuzz` 上限由 `metal_fuzz_max` 控制，默认 `0.5`）、3 个主角大球（中玻璃、左漫反射、右理想镜面）和 1 个地面大球，共 484 个解析球。默认输出 `256×144`、每像素 32 条路径、最大 8 次反弹、环境色 `(0.7, 0.8, 1)`。[布局与环境光](../tests/many_balls_test.cpp)
+- **场景布局**：默认 `--scene-seed 42` 生成 480 个静止小球（其中 73 个模糊金属球的 `fuzz` 上限由 `metal_fuzz_max` 控制，默认 `0.5`）、3 个主角大球（中玻璃、左漫反射、右理想镜面）和 1 个地面大球，共 484 个解析球。默认输出 `256×144`、每像素 32 条路径、最大 8 次反弹、环境色 `(0.7, 0.8, 1)`。[布局与环境光](../tests/scenes/many_balls.cpp)
 - **薄透镜景深**：默认光圈角 `0.6°`，对焦距离 `focus_distance = 10`（沿相机前向轴量至焦平面）。对比针孔与薄透镜：
   ```powershell
   .\build\release\formlight-renderer.exe --preset many_balls --defocus-angle 0 --output build/release/pinhole.png
   .\build\release\formlight-renderer.exe --preset many_balls --focus-distance 10 --defocus-angle 0.6 --output build/release/thin-lens.png
   ```
-  [薄透镜回归](../tests/thin_lens_test.cpp)
-- **快门运动模糊**：在 [moving-sphere.toml](../scenes/path/moving-sphere.toml) 中，`center` 为归一化时间 `0` 的球心，`displacement` 为时间 `0 → 1` 的总位移，`shutter_open` / `shutter_close` 决定曝光区间（两端同设为 `0.5` 即冻结在快门中点）。交互窗口的 **Lens** 与 **Shutter** 面板可直接调整这些参数。[运动模糊回归](../tests/motion_blur_test.cpp)
+  [薄透镜回归](../tests/path/thin_lens.cpp)
+- **快门运动模糊**：在 [moving-sphere.toml](../scenes/path/moving-sphere.toml) 中，`center` 为归一化时间 `0` 的球心，`displacement` 为时间 `0 → 1` 的总位移，`shutter_open` / `shutter_close` 决定曝光区间（两端同设为 `0.5` 即冻结在快门中点）。交互窗口的 **Lens** 与 **Shutter** 面板可直接调整这些参数。[运动模糊回归](../tests/path/motion_blur.cpp)
 
 ### 3.3 Final Scene 与独立材质/介质示例
 
-- **构图与几何**：相机从 `(478, 278, -600)` 看向 `(278, 278, 0)`，垂直视场 `40°`，快门 `[0, 1]`。顶灯由两片朝下发光三角形构成，线性辐亮度 `(7, 7, 7)`。400 个底面 `100×100`、高度随机在 `[1, 101)` 的地块共享同一闭合立方体网格；千球群在独立随机流中生成于 `165³` 立方体内，绕 Y 轴旋转 `15°` 后平移至 `(-100, 270, 395)`。[地块回归](../tests/final_ground_test.cpp) · [球群回归](../tests/final_cluster_test.cpp)
+- **构图与几何**：相机从 `(478, 278, -600)` 看向 `(278, 278, 0)`，垂直视场 `40°`，快门 `[0, 1]`。顶灯由两片朝下发光三角形构成，线性辐亮度 `(7, 7, 7)`。400 个底面 `100×100`、高度随机在 `[1, 101)` 的地块共享同一闭合立方体网格；千球群在独立随机流中生成于 `165³` 立方体内，绕 Y 轴旋转 `15°` 后平移至 `(-100, 270, 395)`。[地块回归](../tests/scenes/final_ground.cpp) · [球群回归](../tests/scenes/final_cluster.cpp)
 - **采样与分批**：默认输出 `192×192`、每像素 128 条路径、最多 16 次反弹（首页展示图为 `320×320`、`ssaa = 2`、每子像素 512 路径、24 次反弹；窗口截图为默认预览）。可通过 `--batch-size` 将离线渲染拆成多批累积，结果与单批逐像素一致：
   ```powershell
   .\build\release\formlight-renderer.exe --preset final_scene --batch-size 19 --output build/release/final-scene-batches.png
   ```
-  [完整场景回归](../tests/final_scene_test.cpp) · [分批累积回归](../tests/path_frame_test.cpp)
+  [完整场景回归](../tests/scenes/final_scene.cpp) · [分批累积回归](../tests/path/path_frame.cpp)
 
 | 独立示例 | 关键参数与现象 |
 | --- | --- |
-| **地球**（`earth.toml`） | `albedo_texture` 支持 PNG/JPEG，sRGB 解码后在线性空间双线性过滤，再乘 `albedo`。经度接合在 `-X` 方向，U 循环、V 钳制，北极在图像首行。旧 Rust 示例用最近邻且未做 sRGB 解码，跨版本对图时需留意此差异。[UV 回归](../tests/sphere_texture_test.cpp) |
+| **地球**（`earth.toml`） | `albedo_texture` 支持 PNG/JPEG，sRGB 解码后在线性空间双线性过滤，再乘 `albedo`。经度接合在 `-X` 方向，U 循环、V 钳制，北极在图像首行。旧 Rust 示例用最近邻且未做 sRGB 解码，跨版本对图时需留意此差异。[UV 回归](../tests/scenes/sphere_texture.cpp) |
 | **大理石**（`marble.toml`） | `marble = { scale = 0.2, seed = 42 }`。7 层 Perlin 噪声每层频率加倍、权重减半，求和取绝对值得到 `turbulence`，条纹调制为 `0.5 * (1 + sin(scale * p.z + 10 * turbulence(p)))`。[实现](../src/path/perlin.cppm) |
-| **三维棋盘**（`checker.toml`） | `checker.cell_size` 为世界单位格子边长，按三轴格子编号之和的奇偶取线性色 `even` / `odd`。棋盘与大理石均在球体参考姿势下求值，花纹随运动球同步移动。[边界回归](../tests/checker_test.cpp) |
-| **吸收球**（`absorbing-sphere.toml`） | `[[scene.media]]` 用球体限定介质边界。中心射线穿过半径 `1`、`extinction = 0.5` 的纯吸收球后，背景透过率为 $\exp(-0.5 \times 2) \approx 36.8\%$。[介质回归](../tests/medium_test.cpp) |
+| **三维棋盘**（`checker.toml`） | `checker.cell_size` 为世界单位格子边长，按三轴格子编号之和的奇偶取线性色 `even` / `odd`。棋盘与大理石均在球体参考姿势下求值，花纹随运动球同步移动。[边界回归](../tests/scenes/checker.cpp) |
+| **吸收球**（`absorbing-sphere.toml`） | `[[scene.media]]` 用球体限定介质边界。中心射线穿过半径 `1`、`extinction = 0.5` 的纯吸收球后，背景透过率为 $\exp(-0.5 \times 2) \approx 36.8\%$。[介质回归](../tests/path/medium.cpp) |
 | **散射介质**（`scattering-media.toml`） | `scattering_albedo` 控制各通道散射权重（全零退化为纯吸收）。Final Scene 中半径 `70` 的蓝色局部介质与半径 `5000`、`extinction = 0.0001` 的全局白雾共存；折射由玻璃表面处理，自由程由介质处理。 |
 
 ## 4. TOML 配置约定
@@ -141,7 +141,7 @@ $cli = ".\build\release\formlight-renderer.exe"
 
 `time` 的单位是秒，`clip` 是从 0 起的 glTF 动画索引。CLI 时间覆盖 TOML，单独传 `--animation-time` 默认选片段 0。两者均省略时保留模型默认姿态，此姿态可能与第 0 秒的关键帧不同。在 viewer 右侧 **Animation → Time** 拖动即可换帧，也可 Ctrl + 单击滑块输入秒数。若从默认姿态打开，可按 **Sample at 0 s** 查看首帧。拖动保留当前机位，**Save Scene As** 将所选时间和机位写入 TOML，随后可直接用 CLI 重放。
 
-每条轨道在自己的首末关键帧处钳制。`LINEAR` 对平移和缩放做线性插值，对旋转四元数沿短弧做球面插值。`STEP` 在到达下一个关键帧前保持前值。选中含 `CUBICSPLINE` 的片段会报告暂未支持。局部姿态求出后继续按父子层级合成世界变换，共享网格仍保留同一份顶点数据。[动画采样](../src/io/gltf/animation.cppm) · [节点与实例回归](../tests/gltf/nested_instances_test.cpp) · [glTF 动画规范](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#animations)
+每条轨道在自己的首末关键帧处钳制。`LINEAR` 对平移和缩放做线性插值，对旋转四元数沿短弧做球面插值。`STEP` 在到达下一个关键帧前保持前值。选中含 `CUBICSPLINE` 的片段会报告暂未支持。局部姿态求出后继续按父子层级合成世界变换，共享网格仍保留同一份顶点数据。[动画采样](../src/io/gltf/animation.cppm) · [节点与实例回归](../tests/gltf/scene_graph_animation.cpp) · [glTF 动画规范](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#animations)
 
 ### 萤火虫动画播放
 

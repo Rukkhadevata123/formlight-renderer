@@ -67,3 +67,12 @@ $cli = Join-Path $headless 'formlight-renderer.exe'
 - **`FORMLIGHT_BUILD_VIEWER`**：设为 `ON` 时会启用 `vcpkg.json` 的 `viewer` feature，额外引入 SDL3、Dear ImGui 和窗口相关回归测试；设为 `OFF` 时仅构建 CLI 和示例，仍完整支持 `raster`、`hybrid` 和 `path` 三种模式。
 - **动态库部署**：当前 triplet 采用动态链接，运行时请保留可执行文件同目录下的依赖 DLL（由 vcpkg 自动拷贝）。
 - **资源路径规则**：内置 `final_scene` 预设在 CMake 配置期记录了源码目录下的 `assets/earthmap.jpg`；自定义 TOML 场景中的资产与纹理路径则统一相对于该 TOML 文件所在目录解析。
+
+## 4. 按领域构建测试
+
+C++ 用例由七个可执行目标承载。无窗口配置构建几何核心、glTF 导入、光栅材质、路径追踪和场景预设五组；开启 Viewer 后增加会话与 SDL 窗口两组。CTest 仍按用例启动独立进程，可按原测试名筛选或并行运行。CLI 错误输入、资源文件和窗口读回的测试脚本沿用各自的工作目录与参数。[目标与用例清单](../tests/tests.cmake)
+
+```powershell
+cmake --build --preset release-local --target gltf_import_tests
+ctest --preset release-local -R '^gltf_nested_instances$' --output-on-failure
+```
