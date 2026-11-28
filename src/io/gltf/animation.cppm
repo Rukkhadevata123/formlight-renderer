@@ -161,6 +161,16 @@ export class NodeAnimation
         }
     }
 
+    [[nodiscard]] std::vector<bool> targeted_nodes() const
+    {
+        std::vector<bool> nodes(rest_.size());
+        for (const auto &track : tracks_)
+        {
+            nodes[track.node] = true;
+        }
+        return nodes;
+    }
+
     [[nodiscard]] std::vector<Matrix> local_matrices(double time) const
     {
         if (!(std::isfinite(time) && time >= 0))

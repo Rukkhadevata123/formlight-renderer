@@ -269,7 +269,8 @@ export class ViewerSession
     Clock::time_point refine_after_{Clock::time_point::min()};
     Quality gesture_quality_{Quality::Full};
     Clock::duration full_cost_{}, light_center_cost_{};
-    // Destroy workers before the scene and published frame.
+    AnimationRasterCache animation_visibility_;
+    // Destroy workers before the scene, visibility cache and published frame.
     PreviewJob<std::shared_ptr<ViewerScene>> loading_;
     std::optional<PreviewJob<TimedImage, FrameRequest>> rendering_;
     std::optional<PreviewJob<PixelDiagnostic>> inspecting_;

@@ -130,6 +130,8 @@ export class GltfScene
         return animation_error_;
     }
     [[nodiscard]] GltfScene sampled_pose(double time) const;
+    // Shared by poses of this clip. A generated preview floor is fitted separately to each pose.
+    [[nodiscard]] std::shared_ptr<const std::set<InstanceId>> stationary_meshes() const;
     void check_output_path(const std::filesystem::path &path) const;
     [[nodiscard]] SurfaceMaterial surface_material(const Triangle &face, Barycentrics weights,
                                                    WeightGradients gradients = {},

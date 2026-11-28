@@ -140,6 +140,19 @@ export struct PixelDiagnostic
 };
 
 export class PathFrame;
+export class PreviewRenderer;
+struct StaticRasterVisibility;
+
+// One render worker owns this cache. Published frames and pixel inspections do not borrow its storage.
+export class AnimationRasterCache
+{
+  public:
+    [[nodiscard]] ColorImage render(const PreviewRenderer &renderer, const PreviewView &view,
+                                    std::stop_token stop = {});
+
+  private:
+    std::shared_ptr<const StaticRasterVisibility> stationary_;
+};
 
 // Borrows a static scene. Camera changes and pixel inspections share the prepared shadow data.
 export class PreviewRenderer
@@ -155,8 +168,12 @@ export class PreviewRenderer
     [[nodiscard]] PixelDiagnostic diagnose(const PreviewView &view, PixelCoord pixel, std::stop_token stop = {}) const;
 
   private:
+    friend class AnimationRasterCache;
+    [[nodiscard]] ColorImage render_raster(const PreviewView &view, std::stop_token stop,
+                                           const StaticRasterVisibility *stationary) const;
     [[nodiscard]] ColorImage render_sample_grid(const PreviewView &grid, std::stop_token stop,
-                                                PixelDiagnostic *report = nullptr, int axis = 1) const;
+                                                PixelDiagnostic *report = nullptr, int axis = 1,
+                                                const StaticRasterVisibility *stationary = nullptr) const;
     friend class PathFrame;
     [[nodiscard]] LinearColor trace_primary(const PreviewView &grid, PixelCoord pixel, std::uint32_t first_sample,
                                             RayRadianceSum &sum, std::stop_token stop,

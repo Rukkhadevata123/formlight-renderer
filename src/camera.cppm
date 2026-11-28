@@ -23,6 +23,8 @@ export struct CameraView
     Vec3 target;
     Vec3 up;
     double vertical_fov_radians;
+
+    bool operator==(const CameraView &) const = default;
 };
 
 export class ThinLens

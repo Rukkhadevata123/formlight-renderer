@@ -73,10 +73,10 @@ bool in_front_of_solid(const GltfScene &scene, const RasterHit &hit, const std::
     return id < solid->surface.id && scene.material(face).alpha_mode != AlphaMode::Blend;
 }
 
-LayerRows rasterize_visibility(const GltfScene &scene, const PreviewView &view, const SurfaceFilter &solid_filter,
-                               VisibilityBuffer visible, std::stop_token stop)
+LayerRows rasterize_visibility(const GltfScene &scene, std::span<const MeshInstance> instances, const PreviewView &view,
+                               const SurfaceFilter &solid_filter, VisibilityBuffer visible, std::stop_token stop)
 {
-    const auto pieces = RasterTriangle::prepare(view.camera, scene.instances(), view.depth, stop);
+    const auto pieces = RasterTriangle::prepare(view.camera, instances, view.depth, stop);
     std::vector<const RasterTriangle *> layered;
     for (const auto &piece : pieces)
     {
@@ -224,6 +224,129 @@ void composite_spatial_layers(ColorImage &image, VisibilityBuffer visible, Layer
 }
 } // namespace
 
+struct StaticRasterVisibility
+{
+    std::shared_ptr<const std::set<InstanceId>> nodes;
+    CameraView camera;
+    ImageExtent extent;
+    ViewDepthRange clip;
+    double minimum_depth{std::numeric_limits<double>::infinity()};
+    double maximum_depth{-std::numeric_limits<double>::infinity()};
+    std::vector<std::optional<RasterHit>> pixels;
+    LayerRows layers;
+
+    StaticRasterVisibility(const GltfScene &scene, std::shared_ptr<const std::set<InstanceId>> fixed,
+                           const PreviewView &grid, const SurfaceFilter &solid_filter, std::stop_token stop)
+        : nodes(std::move(fixed)), camera(grid.camera.view()), extent(grid.camera.extent()), clip(grid.depth),
+          pixels(static_cast<std::size_t>(extent.width) * extent.height)
+    {
+        std::vector<MeshInstance> instances;
+        for (const auto &instance : scene.instances())
+        {
+            if (nodes->contains(instance.id))
+            {
+                instances.push_back(instance);
+            }
+        }
+        for (const auto &instance : instances)
+        {
+            for (const auto &triangle : instance.triangles)
+            {
+                if (stop.stop_requested())
+                {
+                    throw std::runtime_error("Rendering cancelled");
+                }
+                for (const auto &vertex : triangle.vertices)
+                {
+                    const auto depth = grid.camera.to_view(instance.transform.to_world_point(vertex.position)).depth;
+                    minimum_depth = std::min(minimum_depth, depth);
+                    maximum_depth = std::max(maximum_depth, depth);
+                }
+            }
+        }
+        const VisibilityBuffer visible{pixels.data(), extent.height, extent.width};
+        layers = rasterize_visibility(scene, instances, grid, solid_filter, visible, stop);
+    }
+
+    [[nodiscard]] bool matches(const std::shared_ptr<const std::set<InstanceId>> &fixed, const PreviewView &grid) const
+    {
+        // A moving mesh can shift the fitted clip planes even with a fixed camera. A plane entirely
+        // outside the stationary geometry at both times leaves its clipped polygons unchanged.
+        return nodes == fixed && camera == grid.camera.view() && extent == grid.camera.extent() &&
+               (clip.near_depth == grid.depth.near_depth ||
+                std::max(clip.near_depth, grid.depth.near_depth) <= minimum_depth) &&
+               (clip.far_depth == grid.depth.far_depth ||
+                std::min(clip.far_depth, grid.depth.far_depth) >= maximum_depth);
+    }
+};
+
+namespace
+{
+LayerRows frame_visibility(const GltfScene &scene, const PreviewView &view, const SurfaceFilter &solid_filter,
+                           const StaticRasterVisibility *stationary, std::vector<std::optional<RasterHit>> &pixels,
+                           std::stop_token stop)
+{
+    const auto extent = view.camera.extent();
+    auto instances = scene.instances();
+    std::vector<MeshInstance> moving;
+    if (stationary)
+    {
+        pixels = stationary->pixels;
+        for (const auto &instance : instances)
+        {
+            if (!stationary->nodes->contains(instance.id))
+            {
+                moving.push_back(instance);
+            }
+        }
+        instances = moving;
+    }
+    else
+    {
+        pixels.resize(static_cast<std::size_t>(extent.width) * extent.height);
+    }
+    const VisibilityBuffer visible{pixels.data(), extent.height, extent.width};
+    auto layers = rasterize_visibility(scene, instances, view, solid_filter, visible, stop);
+    if (stationary && !stationary->layers.empty())
+    {
+        layers.resize(extent.height);
+        for (int y = 0; y < extent.height; ++y)
+        {
+            if (stop.stop_requested())
+            {
+                throw std::runtime_error("Rendering cancelled");
+            }
+            // A moving opaque surface may now hide a previously visible static glass or BLEND fragment.
+            for (const auto &fragment : stationary->layers[y])
+            {
+                if (in_front_of_solid(scene, fragment.hit, visible[y, fragment.column]))
+                {
+                    layers[y].push_back(fragment);
+                }
+            }
+        }
+    }
+    return layers;
+}
+} // namespace
+
+ColorImage AnimationRasterCache::render(const PreviewRenderer &renderer, const PreviewView &view, std::stop_token stop)
+{
+    auto nodes = renderer.scene_.stationary_meshes();
+    if (renderer.path_ || !nodes || nodes->empty())
+    {
+        stationary_.reset();
+        return renderer.render(view, stop);
+    }
+    const auto grid = sample_grid_view(view);
+    if (!stationary_ || !stationary_->matches(nodes, grid))
+    {
+        stationary_ = std::make_shared<StaticRasterVisibility>(renderer.scene_, std::move(nodes), grid,
+                                                               renderer.solid_filter_, stop);
+    }
+    return renderer.render_raster(view, stop, stationary_.get());
+}
+
 LinearColor TransmissionBackdrop::filtered(PixelCoord source, ImagePoint center, double depth, double roughness) const
 {
     const auto [width, height] = image.extent();
@@ -278,7 +401,13 @@ ColorImage PreviewRenderer::render(const PreviewView &view, std::stop_token stop
             }
         }
     }
-    auto samples = render_sample_grid(sample_grid_view(view), stop, nullptr, view.ssaa);
+    return render_raster(view, stop, nullptr);
+}
+
+ColorImage PreviewRenderer::render_raster(const PreviewView &view, std::stop_token stop,
+                                          const StaticRasterVisibility *stationary) const
+{
+    auto samples = render_sample_grid(sample_grid_view(view), stop, nullptr, view.ssaa, stationary);
     if (view.ssaa == 1)
     {
         return samples;
@@ -300,15 +429,15 @@ ColorImage PreviewRenderer::render(const PreviewView &view, std::stop_token stop
 }
 
 ColorImage PreviewRenderer::render_sample_grid(const PreviewView &view, std::stop_token stop, PixelDiagnostic *report,
-                                               int axis) const
+                                               int axis, const StaticRasterVisibility *stationary) const
 {
     const ImageExtent extent = view.camera.extent();
     // Only the render's stop token may interrupt the frame; a cancelled outer TBB task could skip rows.
     oneapi::tbb::task_group_context frame_tasks{oneapi::tbb::task_group_context::isolated};
     ColorImage image{extent, background};
-    std::vector<std::optional<RasterHit>> pixels(static_cast<std::size_t>(extent.width) * extent.height);
+    std::vector<std::optional<RasterHit>> pixels;
+    auto layers = frame_visibility(scene_, view, solid_filter_, stationary, pixels, stop);
     const VisibilityBuffer visible{pixels.data(), extent.height, extent.width};
-    auto layers = rasterize_visibility(scene_, view, solid_filter_, visible, stop);
     const auto shade_at =
         [&](PixelCoord pixel, const RasterHit &hit, LinearColor behind, const TransmissionBackdrop *backdrop)
     {

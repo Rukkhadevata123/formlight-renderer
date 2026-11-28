@@ -107,6 +107,38 @@ void check_pose(const std::filesystem::path &asset, double time, Vec3 origin, Ve
         throw std::runtime_error("Disabling the parent light must retain the TOML light and animated child light");
     }
 }
+
+void check_fixed_visibility(const GltfScene &scene)
+{
+    const std::set fixed{InstanceId{3}, InstanceId{5}};
+    const auto nodes = scene.stationary_meshes();
+    if (!nodes || *nodes != fixed)
+    {
+        throw std::runtime_error("Only the two stationary instances of the shared mesh can reuse coverage");
+    }
+    AnimationRasterCache cache;
+    const PinholeCamera camera{{{0, 0, 9}, {}, {0, 1, 0}, std::numbers::pi / 3}, {72, 48}};
+    // The near plane first includes, then cuts through the tilted static instance. Reuse the same cache.
+    for (const auto [time, near_depth] : {std::pair{0.0, 0.1}, {1.0, 0.1}, {1.0, 7.0}, {2.5, 0.1}})
+    {
+        const auto pose = scene.sampled_pose(time);
+        const PreviewRenderer renderer{pose};
+        const PreviewView view{camera, {near_depth, 15}};
+        const auto actual = cache.render(renderer, view);
+        const auto reference = renderer.render(view);
+        for (int y = 0; y < actual.extent().height; ++y)
+        {
+            for (int x = 0; x < actual.extent().width; ++x)
+            {
+                if (test::rgb(actual[y, x]) != test::rgb(reference[y, x]))
+                {
+                    throw std::runtime_error(
+                        std::format("Static clipping differs at ({}, {}) with near plane {}", x, y, near_depth));
+                }
+            }
+        }
+    }
+}
 } // namespace
 
 int scene_graph_animation(int argc, char **argv)
@@ -115,9 +147,15 @@ int scene_graph_animation(int argc, char **argv)
     {
         return 1;
     }
-    const auto scene = formlight::test::load_scene_or_throw(argv[1]);
+    const auto loaded = formlight::GltfScene::load(argv[1], formlight::GltfContent::Materials, {}, true);
+    if (!loaded)
+    {
+        throw std::runtime_error(loaded.error());
+    }
+    const auto &scene = *loaded;
     check_instances(scene);
     check_picks(scene);
+    check_fixed_visibility(scene);
     // A meshless parent translates. Its child rotates 120 degrees on the shortest arc and steps to double X scale.
     check_pose(argv[1], 0, {2, 1, 0}, {1, 0, 0});
     check_pose(argv[1], 1, {3, 1, 0}, {std::sqrt(3.0) / 2, 0.5, 0});

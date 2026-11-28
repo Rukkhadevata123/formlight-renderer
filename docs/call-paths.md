@@ -114,7 +114,7 @@ PreviewRenderer::render → PathFrame::render_batch（8×8 tile 并行）
 | 线程 | 调用链与职责 |
 | --- | --- |
 | **主线程（UI）** | `ViewerWindow::poll / draw → update_image → ViewerDocument::update → ViewerSession::update`；收到新发布的 `ColorImage` 后，经 `upload` 按 SDL 返回行距写入 RGBA32 流式纹理 |
-| **后台线程（`PreviewJob`）** | `ViewerSession::schedule_render` 派发 `PathFrame::render_batch`（路径模式，每批 8 样本）或 `PreviewRenderer::render`（光栅/混合）；左键拾取另起独立任务调用 `renderer.diagnose` |
+| **后台线程（`PreviewJob`）** | `ViewerSession::schedule_render` 在路径模式派发 `PathFrame::render_batch`（每批 8 样本）。光栅和混合模式使用 `PreviewRenderer` 着色，动画会话先经 `AnimationRasterCache::render` 复用静态可见面。左键拾取另起独立任务调用 `renderer.diagnose` |
 
 核心生命周期与状态约定：
 - **所有权层级**：`ViewerWindow` 拥有 `ViewerDocument`，`ViewerDocument` 拥有 `ViewerSession`，其内部的 `ViewerScene` 为借用它的工作线程提供稳定地址；析构时渲染与拾取线程先 `cancel` 并 join，之后才释放场景与窗口资源。

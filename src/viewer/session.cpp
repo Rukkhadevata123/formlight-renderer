@@ -234,11 +234,12 @@ void ViewerSession::schedule_render(Clock::time_point now)
         // The published view also drives pixel inspection, which replays exactly this prefix.
         view.path_sampling.samples = completed + batch;
     }
+    auto *visibility = scene_->animation_source && mode != RenderMode::Path ? &animation_visibility_ : nullptr;
     rendering_.emplace(
         FrameRequest{scene_, requested_, quality, navigating, applied_.request.extent, view, mode,
                      applied_.request.animation},
         [previous = std::move(previous), accumulation = std::move(accumulation), batch, &scene = scene_->preview.scene,
-         lighting = applied_.request.lighting, mode, view](std::stop_token stop) mutable
+         lighting = applied_.request.lighting, mode, view, visibility](std::stop_token stop) mutable
         {
             if (!previous)
             {
@@ -253,7 +254,15 @@ void ViewerSession::schedule_render(Clock::time_point now)
             {
                 accumulation.emplace(*previous, view);
             }
-            auto image = accumulation ? accumulation->render_batch(batch, stop) : previous->render(view, stop);
+            const auto render_frame = [&]
+            {
+                if (accumulation)
+                {
+                    return accumulation->render_batch(batch, stop);
+                }
+                return visibility ? visibility->render(*previous, view, stop) : previous->render(view, stop);
+            };
+            auto image = render_frame();
             return TimedImage{std::move(image), Clock::now() - start, std::move(*previous), std::move(accumulation)};
         });
 }

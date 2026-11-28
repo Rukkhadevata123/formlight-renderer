@@ -298,11 +298,21 @@ struct GltfScene::Animation
         std::optional<std::size_t> parent;
     };
     std::vector<Node> hierarchy;
+    std::set<InstanceId> stationary_meshes;
 };
 
 std::optional<double> GltfScene::animation_duration() const
 {
     return animation_ ? std::optional{animation_->clip.duration} : std::nullopt;
+}
+
+std::shared_ptr<const std::set<InstanceId>> GltfScene::stationary_meshes() const
+{
+    if (!animation_)
+    {
+        return {};
+    }
+    return {animation_, &animation_->stationary_meshes};
 }
 
 GltfScene GltfScene::sampled_pose(double time) const
@@ -368,7 +378,7 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
             try
             {
                 retained = std::make_shared<Animation>(
-                    Animation{NodeAnimation{resources, animation.value_or(AnimationSettings{}).clip}, {}});
+                    Animation{NodeAnimation{resources, animation.value_or(AnimationSettings{}).clip}, {}, {}});
                 if (animation)
                 {
                     locals = retained->clip.local_matrices(animation->time);
@@ -486,8 +496,20 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
                 result.images_.push_back(std::make_shared<const TextureImage>(std::move(image)));
             }
         }
-        if (retain_animation)
+        if (retain_animation && retained)
         {
+            auto moving = retained->clip.targeted_nodes();
+            for (const auto &[node, parent] : retained->hierarchy)
+            {
+                if (parent && moving[*parent])
+                {
+                    moving[node] = true;
+                }
+                if (const auto slot = result.node_instance_slots_[node]; slot && !moving[node])
+                {
+                    retained->stationary_meshes.insert(result.instances_[*slot].id);
+                }
+            }
             result.animation_ = std::move(retained);
         }
         return result;
