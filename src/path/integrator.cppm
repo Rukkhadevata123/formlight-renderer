@@ -51,7 +51,7 @@ export class PathIntegrator
         if (scene.requires_preview_optics)
         {
             throw std::invalid_argument(
-                "Required glTF material transmission, volume or IOR needs raster or hybrid mode");
+                "Required glTF material transmission, diffuse transmission, volume or IOR needs raster or hybrid mode");
         }
         surfaces_ = std::make_shared<SurfaceBvh>(
             scene.instances(), scene.spheres(), scene.solid_filter(),
@@ -238,7 +238,7 @@ export class PathIntegrator
         const auto &face = instance.triangles[std::to_underlying(id.primitive)];
         const bool back = dot(face.geometric_normal(), instance.transform.to_local_vector(ray.direction)) > 0;
         const auto &mat = scene_.material(face);
-        auto surface = scene_.surface_material(face, weights, gradients);
+        auto surface = scene_.surface_material(face, weights, gradients, false);
         if (back && !mat.double_sided)
         {
             surface.emission = {};

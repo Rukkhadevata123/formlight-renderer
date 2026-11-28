@@ -220,6 +220,24 @@ GltfMaterial read_material(const fastgltf::Material &material, TextureLoader &te
             result.transmission_texture = textures.bind(*info, TextureUsage::Data);
         }
     }
+    if (const auto &diffuse = material.diffuseTransmission)
+    {
+        const auto &c = diffuse->diffuseTransmissionColorFactor;
+        if (!std::ranges::all_of(std::array{diffuse->diffuseTransmissionFactor, c[0], c[1], c[2]},
+                                 [](auto value) { return value >= 0 && value <= 1; }))
+        {
+            throw std::runtime_error("Diffuse transmission factor and color must be in [0, 1]");
+        }
+        result.diffuse_transmission = {diffuse->diffuseTransmissionFactor, {c[0], c[1], c[2]}};
+        if (const auto &info = diffuse->diffuseTransmissionTexture)
+        {
+            result.diffuse_transmission_texture = textures.bind(*info, TextureUsage::Data);
+        }
+        if (const auto &info = diffuse->diffuseTransmissionColorTexture)
+        {
+            result.diffuse_transmission_color_texture = textures.bind(*info, TextureUsage::Color);
+        }
+    }
     if (!(std::isfinite(material.ior) && (material.ior == 0 || material.ior >= 1)))
     {
         throw std::runtime_error("ior must be zero or at least 1");
@@ -284,7 +302,8 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
         fastgltf::Parser parser{
             fastgltf::Extensions::KHR_materials_emissive_strength | fastgltf::Extensions::KHR_materials_transmission |
             fastgltf::Extensions::KHR_materials_volume | fastgltf::Extensions::KHR_materials_ior |
-            fastgltf::Extensions::KHR_texture_transform | fastgltf::Extensions::KHR_lights_punctual};
+            fastgltf::Extensions::KHR_texture_transform | fastgltf::Extensions::KHR_lights_punctual |
+            fastgltf::Extensions::KHR_materials_diffuse_transmission};
         const auto model = std::filesystem::absolute(path);
         auto parsed = parser.loadGltf(file.get(), model.parent_path(), fastgltf::Options::GenerateMeshIndices);
         check(parsed.error());
@@ -317,7 +336,8 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
                                 {
                                     return name == fastgltf::extensions::KHR_materials_transmission ||
                                            name == fastgltf::extensions::KHR_materials_volume ||
-                                           name == fastgltf::extensions::KHR_materials_ior;
+                                           name == fastgltf::extensions::KHR_materials_ior ||
+                                           name == fastgltf::extensions::KHR_materials_diffuse_transmission;
                                 });
         result.source_files_.push_back(model);
         // Protect referenced files even when only another scene or material in this asset uses them.
@@ -678,7 +698,8 @@ SurfaceMaterial GltfScene::surface_material(const SphereInstance &sphere, Vec3 o
     return {color, {}, mat.metallic_factor, mat.roughness_factor};
 }
 
-SurfaceMaterial GltfScene::surface_material(const Triangle &face, Barycentrics weights, WeightGradients gradients) const
+SurfaceMaterial GltfScene::surface_material(const Triangle &face, Barycentrics weights, WeightGradients gradients,
+                                            bool use_diffuse_transmission) const
 {
     const auto &mat = material(face);
     auto color = sample_base_color(mat, face, weights, gradients);
@@ -721,7 +742,21 @@ SurfaceMaterial GltfScene::surface_material(const Triangle &face, Barycentrics w
     {
         volume.thickness *= sample(*binding, face, weights, gradients).g;
     }
-    return {color, emission, metallic, roughness, occlusion, transmission, mat.optical_ior, volume};
+    DiffuseTransmission diffuse;
+    if (use_diffuse_transmission && mat.diffuse_transmission.factor > 0)
+    {
+        diffuse = mat.diffuse_transmission;
+        if (const auto &binding = mat.diffuse_transmission_texture)
+        {
+            diffuse.factor *= sample(*binding, face, weights, gradients).a;
+        }
+        if (const auto &binding = mat.diffuse_transmission_color_texture)
+        {
+            const auto texel = sample(*binding, face, weights, gradients);
+            diffuse.color = component_product(diffuse.color, {texel.r, texel.g, texel.b});
+        }
+    }
+    return {color, emission, metallic, roughness, occlusion, transmission, mat.optical_ior, volume, diffuse};
 }
 
 VolumeRay volume_ray(const SurfaceMaterial &material, const AffineTransform &transform, Vec3 to_eye, Vec3 normal)
@@ -734,8 +769,7 @@ VolumeRay volume_ray(const SurfaceMaterial &material, const AffineTransform &tra
     const double cosine = std::clamp(dot(normal, to_eye), 0.0, 1.0);
     const double refracted_cosine = std::sqrt(1 - eta * eta * (1 - cosine * cosine));
     const Vec3 direction = (normal * cosine - to_eye) * eta - normal * refracted_cosine;
-    const Vec3 local = transform.to_local_vector(direction);
-    const double distance = material.volume.thickness / std::hypot(local.x, local.y, local.z);
+    const double distance = transform.world_length_along(direction, material.volume.thickness);
     return {direction * distance, distance};
 }
 
@@ -826,7 +860,7 @@ ShadowTransmission GltfScene::shadow_transmission() const &
             }
             return {};
         }
-        const auto surface = surface_material(face, p.weights, p.gradients);
+        const auto surface = surface_material(face, p.weights, p.gradients, false);
         const Vec3 normal = shading_normal(mesh, face, p.weights, p.gradients, false);
         const Vec3 entry_normal = dot(normal, toward_light) >= 0 ? normal : normal * -1;
         const auto ray = volume_ray(surface, mesh.transform, toward_light, entry_normal);

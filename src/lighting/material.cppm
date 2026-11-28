@@ -32,6 +32,12 @@ struct MaterialVolume
     }
 };
 
+struct DiffuseTransmission
+{
+    double factor{};
+    Vec3 color{1, 1, 1};
+};
+
 struct SurfaceMaterial
 {
     LinearColor base_color;
@@ -41,6 +47,7 @@ struct SurfaceMaterial
     double transmission{};
     double ior{1.5};
     MaterialVolume volume{};
+    DiffuseTransmission diffuse_transmission{};
 
     [[nodiscard]] double dielectric_f0() const noexcept
     {
@@ -72,7 +79,7 @@ class MetallicRoughnessBrdf
     [[nodiscard]] Vec3 evaluate_times_cosine(Vec3 toward_light) const noexcept;
 
   private:
-    Vec3 normal_, view_, f0_{}, diffuse_{};
+    Vec3 normal_, view_, f0_{}, diffuse_{}, back_diffuse_{};
     double n_dot_v_, alpha_squared_, smith_k_, view_denominator_;
 };
 
@@ -85,7 +92,15 @@ MetallicRoughnessBrdf::MetallicRoughnessBrdf(const SurfaceMaterial &material, Ve
     const double f0 = material.dielectric_f0();
     const Vec3 dielectric{f0, f0, f0};
     f0_ = dielectric + (albedo - dielectric) * material.metallic;
-    diffuse_ = albedo * ((1.0 - material.metallic) * diffuse_weight / std::numbers::pi);
+    const double lambert = (1.0 - material.metallic) * diffuse_weight / std::numbers::pi;
+    const auto &back = material.diffuse_transmission;
+    diffuse_ = albedo * (lambert * (1 - back.factor));
+    if (back.factor > 0)
+    {
+        // Light leaving the sheet crosses the dielectric interface on the viewer's side.
+        const double exit_transmittance = (1 - f0) * (1 - schlick_weight(n_dot_v_));
+        back_diffuse_ = back.color * (lambert * back.factor * exit_transmittance);
+    }
 
     // A finite minimum lobe width represents a smooth surface under point-sampled lighting.
     const double roughness = std::max(material.roughness, 0.045);
@@ -97,10 +112,14 @@ MetallicRoughnessBrdf::MetallicRoughnessBrdf(const SurfaceMaterial &material, Ve
 
 Vec3 MetallicRoughnessBrdf::evaluate_times_cosine(Vec3 toward_light) const noexcept
 {
-    const double n_dot_l = std::clamp(dot(normal_, toward_light), 0.0, 1.0);
-    if (n_dot_l == 0 || n_dot_v_ == 0)
+    const double n_dot_l = std::clamp(dot(normal_, toward_light), -1.0, 1.0);
+    if (n_dot_v_ == 0)
     {
         return {};
+    }
+    if (n_dot_l <= 0)
+    {
+        return back_diffuse_ * -n_dot_l;
     }
     const Vec3 sum = view_ + toward_light;
     const double half_length = std::sqrt(dot(sum, sum));

@@ -118,7 +118,7 @@ $cli = ".\build\release\formlight-renderer.exe"
 
 上图取 Diffuse Transmission Plant 的第 0 个动画片段，每隔 0.05 秒用 CLI 渲染一帧，再放慢回放。虫身沿位移轨道飞行，四片翅膀各自在父节点下旋转。这次定格只观察几何变换。要复现图中的照明，在保存的 `[scene]` 中加上 `disabled_light_nodes = [3, 14]`，关闭两盏随动点灯。模型与动画署名见[展示图素材](../assets/README.md#gallery-image-credits)。
 
-可用通用预览打开该 GLB，另存为 `build/plant.toml`。复现动图机位时，将画幅设为 640×480、`ssaa = 1`，用下面的相机替换保存的 `[camera]`，并加入动画片段与时间。
+可用通用预览打开该 GLB，另存为 `build/plant.toml`。复现这张早期动图时，将画幅设为 640×480、`ssaa = 1`、`render.diffuse_transmission = false`，用下面的相机替换保存的 `[camera]`，并加入动画片段与时间。
 
 ```toml
 [camera]
@@ -147,7 +147,7 @@ $cli = ".\build\release\formlight-renderer.exe"
 
 ![同一动画的前两秒，左侧关闭模型点灯，右侧开启两盏萤火虫点灯](images/firefly-point-lights.gif)
 
-留意上方叶片的亮斑和盆内的碎石。两盏灯颜色相同，各为 0.05 cd，位置分别取自 glTF 节点 3 和 14 在采样时刻的世界坐标。两栏共用相机、补光和曝光，均由离线定格拼接。当前亮斑来自叶面直接光，叶背的漫透射另行验收。
+留意上方叶片的亮斑和盆内的碎石。两盏灯颜色相同，各为 0.05 cd，位置分别取自 glTF 节点 3 和 14 在采样时刻的世界坐标。两栏共用相机、补光和曝光，均由离线定格拼接。这组图关闭了叶片漫透射，以便单独对照随动点灯。
 
 把以下 TOML 保存到原始 GLB 旁即可重拍。Viewer 的 **Lighting** 面板按节点列出两盏灯，勾选后按 **Apply**。**Save Scene As** 会保存禁用的节点号，重新打开其他模型时会清除这些与旧资产绑定的选择。在光栅和混合模式下，CLI 的 `--render MODEL` 自动使用模型点灯。TOML 使用 `[lighting]` 就会把它们与场景灯相加，省略整个灯光段可查看底色。
 
@@ -170,6 +170,7 @@ mode = "raster"
 width = 640
 height = 480
 ssaa = 1
+diffuse_transmission = false
 
 [display]
 tone_mapping = "reinhard"
@@ -198,6 +199,25 @@ shadows = false
 
 节点灯使用 `KHR_lights_punctual` 点光源的线性颜色和平方反比衰减。距离为 $d$、指定作用范围为 $R$ 时，再乘以 $\max(1-(d/R)^4,0)$。省略范围时使用纯平方反比。节点缩放只影响位置变换，强度和作用范围沿用资产值。默认关闭模型点灯的投影，在 `hybrid` 下可打开 **glTF point shadows**（TOML 为 `lighting.gltf_point_shadows = true`）检查遮挡。目前导入的是点光源，扩展中的方向灯和聚光灯待实现。[点光照明](../src/lighting.cppm) · [Khronos 规范](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_lights_punctual)
 
+### 萤火虫照亮叶背
+
+沿用上节两灯全开的 TOML，将动画时间冻结在 2 秒。左图关闭漫透射，右图开启。前景大叶片背后有一只萤火虫，亮斑呈现叶片透射贴图的红色。两图使用原始材质系数 0.1 和相同曝光。
+
+![两盏萤火虫点灯位置固定，只切换叶片漫透射的第 2 秒定格](images/firefly-leaf-transmission.png)
+
+在 `[render]` 中设置 `diffuse_transmission = true`（默认值），或在 viewer 的 **Render** 面板勾选 **diffuse_transmission** 并按 **Apply**。保持 `scene.disabled_light_nodes = []`。用 `--pixel 261 212` 可拾取叶片实例 1 的三角形 190。该处采得透射色的线性 RGB 约为 (0.9560, 0.0152, 0.0006)。以下数值均为线性颜色，点灯射线阴影关闭。
+
+| 叶背漫透射 | 节点 3 的直接 RGB | 节点 14 的直接 RGB | 含补光与环境光的像素 RGB |
+| --- | --- | --- | --- |
+| 关 | (0, 0, 0) | (0, 0, 0) | (0.005376, 0.005003, 0.001245) |
+| 开 | (0.844996, 0.017031, 0.000332) | (0.005115, 0.000103, 0.000002) | (0.857344, 0.021691, 0.001464) |
+
+```powershell
+.\build\release\formlight-renderer.exe --scene build/plant.toml --animation-time 2 --pixel 261 212
+```
+
+该探针主要由节点 3 照亮。在同一帧禁用节点 3，像素 R 从 0.857344 降到 0.012348。关闭漫透射的整帧也与移除该扩展的 GLB 逐像素一致。[材质公式](rendering.md#薄叶片的漫透射)
+
 ## 6. glTF 模型展示与透射验收
 
 ### 六模型同机位验收
@@ -208,11 +228,11 @@ shadows = false
 | --- | ---: | --- |
 | **Car Concept** | `18,848` | 挡风玻璃 `(395, 275)` 由 RGB8 `(190, 189, 188)` 变为透出红色座椅的 `(114, 35, 29)`；雨刷 `(314, 306)` 两次均为 `(23, 22, 22)` |
 | **A Beautiful Game** | `2,707` | 黑兵球顶 `(452, 370)` 由 `(127, 150, 143)` 变为 `(35, 40, 28)`；仍拾取到球顶，4 个子样本向下折射偏移 `2.30～5.16` 像素读取背景 |
-| **其余四个模型**（Plant / Rusty Car / CCity / Damaged Helmet） | 每张 `0` | 逐像素完全复现（植物叶背漫透射与萤火虫动画留待下一阶段） |
+| **其余四个模型**（Plant / Rusty Car / CCity / Damaged Helmet） | 每张 `0` | 四张基线均逐像素复现。植物图拍摄于叶背漫透射与萤火虫动画接入之前。 |
 
 ![同机位裁切，上排为概念车车窗，下排为棋兵，左列为接入透射前，右列为本次验收](images/gltf-glass-comparison.png)
 
-用当前版本复现这组基线中的植物时，在 `[scene]` 中设置 `disabled_light_nodes = [3, 14]`，即可保留拍摄六图时的通用预览灯光。
+用当前版本复现这组基线中的植物时，在 `[scene]` 中设置 `disabled_light_nodes = [3, 14]`，并在 `[render]` 中设置 `diffuse_transmission = false`，即可重放拍摄六图时的灯光和材质。
 
 重放方法：用 Viewer 打开 `model-preview.toml`，经 **Open Model** 加载对应 GLB 并用 **Save Scene As** 保存为 `build/car.toml` 或 `build/chess.toml`，随后用 CLI 检查（CLI 输出线性 RGB，上表为 PNG 的 RGB8）。[模型来源与许可](../assets/README.md#gallery-image-credits)
 

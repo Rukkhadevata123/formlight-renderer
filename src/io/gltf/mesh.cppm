@@ -136,6 +136,11 @@ void read_texcoords(ModelResources &resources, const fastgltf::Primitive &primit
         {
             require("thicknessTexture", material.volume->thicknessTexture);
         }
+        if (material.diffuseTransmission)
+        {
+            require("diffuseTransmissionTexture", material.diffuseTransmission->diffuseTransmissionTexture);
+            require("diffuseTransmissionColorTexture", material.diffuseTransmission->diffuseTransmissionColorTexture);
+        }
     }
 }
 

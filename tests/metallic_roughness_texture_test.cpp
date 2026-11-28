@@ -5,6 +5,31 @@ using namespace formlight;
 
 namespace
 {
+void check_diffuse_transmission()
+{
+    SurfaceMaterial leaf{.base_color = {0, 1, 0, 1},
+                         .emission = {},
+                         .metallic = 0,
+                         .roughness = 1,
+                         .transmission = 0.5,
+                         .diffuse_transmission = {0.4, {1, 0, 0}}};
+    constexpr Vec3 front{0, 0, 1}, back{0, 0, -1};
+    const MetallicRoughnessBrdf response{leaf, front, front, 1 - leaf.transmission};
+    // At normal incidence F0 = 0.04. The diffuse budget is shared; the white GGX highlight stays on the front.
+    const auto reflected = response.evaluate_times_cosine(front) * std::numbers::pi;
+    const auto transmitted = response.evaluate_times_cosine(back) * std::numbers::pi;
+    if (std::abs(reflected.x - 0.01) > 1e-10 || std::abs(reflected.y - (0.01 + 0.96 * 0.5 * 0.6)) > 1e-10 ||
+        std::abs(transmitted.x - 0.96 * 0.5 * 0.4) > 1e-10 || transmitted.y != 0 || transmitted.z != 0)
+    {
+        throw std::runtime_error("Leaf reflection, highlight or backlit tint differs from the analytic response");
+    }
+    leaf.metallic = 1;
+    if (MetallicRoughnessBrdf{leaf, front, front}.evaluate_times_cosine(back) != Vec3{})
+    {
+        throw std::runtime_error("A pure metal must not transmit diffuse light");
+    }
+}
+
 void check_lighting(const GltfScene &scene, Vec3 base)
 {
     const PinholeCamera camera{{{0, 0, 3}, {}, {0, 1, 0}, std::numbers::pi / 4}, {64, 64}};
@@ -112,6 +137,7 @@ try
     check(0.75, right, 224, 160, 48);
     check(0.5, (left + right) * 0.5, 128, 112, 120);
     check_lighting(*scene, left);
+    check_diffuse_transmission();
     return 0;
 }
 catch (const std::exception &error)

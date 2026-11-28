@@ -46,7 +46,8 @@ void print_sample(const SampleDiagnostic &report)
         std::println("Surface: instance {}, primitive {}, material slot {}, depth {:.9g}",
                      std::to_underlying(id.instance), std::to_underlying(id.primitive), surface->material_index,
                      surface->hit.view_depth);
-        const auto &[base, emission, metallic, roughness, occlusion, transmission, ior, volume] = surface->material;
+        const auto &[base, emission, metallic, roughness, occlusion, transmission, ior, volume, diffuse] =
+            surface->material;
         if (const auto &n = surface->shading_normal)
         {
             std::println("World shading normal: ({}, {}, {})", n->x, n->y, n->z);
@@ -73,6 +74,11 @@ void print_sample(const SampleDiagnostic &report)
         std::println("Base linear RGB: ({}, {}, {})", base.r, base.g, base.b);
         std::println("Surface emission (linear RGB): ({}, {}, {})", emission.r, emission.g, emission.b);
         std::println("glTF transmission: {}", transmission);
+        if (diffuse.factor > 0)
+        {
+            std::println("glTF diffuse transmission: {:.6g}  linear tint: ({:.6g}, {:.6g}, {:.6g})", diffuse.factor,
+                         diffuse.color.x, diffuse.color.y, diffuse.color.z);
+        }
         if (transmission > 0 || ior != 1.5)
         {
             std::println("glTF IOR: {}  thickness (mesh units): {}", ior, volume.thickness);

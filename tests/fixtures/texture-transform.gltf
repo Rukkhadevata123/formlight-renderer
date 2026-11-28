@@ -1,6 +1,6 @@
 {
   "asset": {"version":"2.0"},
-  "extensionsUsed": ["KHR_texture_transform", "KHR_materials_transmission"],
+  "extensionsUsed": ["KHR_texture_transform", "KHR_materials_transmission", "KHR_materials_diffuse_transmission"],
   "extensionsRequired": ["KHR_texture_transform"],
   "scene": 0,
   "scenes": [
@@ -19,6 +19,12 @@
       "name": "Per-binding transforms",
       "alphaMode": "MASK",
       "extensions": {
+        "KHR_materials_diffuse_transmission": {
+          "diffuseTransmissionFactor": 0.75,
+          "diffuseTransmissionTexture": {"index":0,"extensions":{"KHR_texture_transform":{"offset":[0.375,0.0625],"rotation":0.65,"scale":[1.75,-0.625],"texCoord":1}}},
+          "diffuseTransmissionColorFactor": [0.8,0.5,0.25],
+          "diffuseTransmissionColorTexture": {"index":0,"extensions":{"KHR_texture_transform":{"offset":[-0.125,0.3125],"rotation":-0.44,"scale":[0.5,2.5]}}}
+        },
         "KHR_materials_transmission": {
           "transmissionFactor": 0.5,
           "transmissionTexture": {"index":0,"extensions":{"KHR_texture_transform":{"offset":[0.375,0.0625],"rotation":0.65,"scale":[1.75,-0.625],"texCoord":1}}}

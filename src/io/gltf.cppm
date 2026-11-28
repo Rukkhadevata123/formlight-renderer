@@ -71,6 +71,8 @@ export struct GltfMaterial
     double occlusion_strength{1};
     double transmission_factor{};
     std::optional<TextureBinding> transmission_texture{};
+    DiffuseTransmission diffuse_transmission{};
+    std::optional<TextureBinding> diffuse_transmission_texture{}, diffuse_transmission_color_texture{};
     double optical_ior{1.5};
     MaterialVolume volume{};
     std::optional<TextureBinding> thickness_texture{};
@@ -116,7 +118,8 @@ export class GltfScene
                                                                     std::optional<AnimationSettings> animation = {});
     void check_output_path(const std::filesystem::path &path) const;
     [[nodiscard]] SurfaceMaterial surface_material(const Triangle &face, Barycentrics weights,
-                                                   WeightGradients gradients = {}) const;
+                                                   WeightGradients gradients = {},
+                                                   bool use_diffuse_transmission = true) const;
     [[nodiscard]] Vec3 shading_normal(const MeshInstance &instance, const Triangle &face, Barycentrics weights,
                                       WeightGradients gradients, bool back_face) const;
     [[nodiscard]] const GltfMaterial &material(const Triangle &face) const

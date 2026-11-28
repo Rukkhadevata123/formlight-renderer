@@ -76,6 +76,18 @@ $$
 
 光栅/混合预览仅做单次入射折射估算（采样点落到视口外或邻域被前景挡住时退回当前像素背景；交叠透明层只能读取上一轮已完成的背景；阴影沿原灯光直线累乘透过率）。若要观察真实的双界面折射、内部全反射与焦散，请使用 `path` 模式的实体玻璃场景。[Cornell 玻璃场景](../scenes/path/cornell-glass.toml)
 
+### 薄叶片的漫透射
+
+`KHR_materials_diffuse_transmission` 将非金属材质的一部分漫反射分给另一侧的入射光。漫透射份额 $d$ 等于材质因子乘以强度贴图的线性 alpha；透射色 $C_d$ 取颜色因子与 sRGB 贴图解码后的 RGB 逐通道相乘。正面光的漫反射项乘以 $1-d$，镜面高光沿用原有求值。叶片轮廓继续由底色贴图和 `alphaMode` 决定。
+
+设着色法线 $N$ 朝向观察侧，$L$ 指向光源，$m$ 为金属度，$t$ 为镜面透射份额。光从叶背入射时，预览将入射光的线性 RGB 乘以下式，并使用该光源的遮挡结果：
+
+$$
+C_d\, d\,(1-m)(1-t)(1-F_v)\,\frac{\max(-N\cdot L,0)}{\pi}
+$$
+
+$F_v$ 是观察方向的介电 Schlick 反射率，正对叶片且折射率为 1.5 时，出射光保留 96%。透射色独立于叶片正面的绿色底色，所以黄绿色点灯可以照出红色叶脉。常量环境光按两侧均匀照明混合反射色和透射色。若材质还声明厚度与有限衰减距离，漫透射沿几何法线估计世界路程并应用体积吸收。这条直接光路径用于 `raster` 与 `hybrid`。[叶背定格与探针](scenes.md#萤火虫照亮叶背) · [Khronos 扩展说明](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_diffuse_transmission)
+
 ### 直接光 BRDF 与路径漫反射续射的区分
 
 - **显式光源直接光照**：光栅与混合模式支持方向光、点光源和矩形灯；`path` 当前显式枚举矩形灯，并可通过反弹命中发光三角形。对显式光源求值时统一使用 glTF **Metallic-Roughness BRDF**（漫反射底色按 `1 - metallic` 缩放，镜面项采用 GGX 法线分布、Schlick-Smith 遮蔽与 Schlick Fresnel；`evaluate_times_cosine` 已乘入接收面余弦）。

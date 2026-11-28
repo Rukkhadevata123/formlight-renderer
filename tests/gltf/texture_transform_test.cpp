@@ -60,11 +60,20 @@ void check_bindings(const GltfScene &scene)
                 }
                 if (visible)
                 {
+                    const auto tint = actual.diffuse_transmission.color;
+                    compare("diffuse transmission red", tint.x, 0.8 * expected.emission.r);
+                    compare("diffuse transmission green", tint.y, 0.5 * expected.emission.g);
+                    compare("diffuse transmission blue", tint.z, 0.25 * expected.emission.b);
                     ++solid;
                 }
                 else
                 {
                     ++holes;
+                }
+                // The base mask reads the same filtered alpha, with cutoff 0.5.
+                if ((actual.diffuse_transmission.factor >= 0.375) != visible)
+                {
+                    throw std::runtime_error("Diffuse transmission did not follow the linear alpha channel");
                 }
             }
         }

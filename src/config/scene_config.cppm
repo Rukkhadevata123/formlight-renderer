@@ -290,12 +290,17 @@ struct RenderSettings
     int ssaa{1}; // Samples per image axis.
     std::uint32_t path_samples{1}, max_bounces{};
     BounceSampling bounce_sampling{BounceSampling::Cosine};
+    bool diffuse_transmission{true};
 
     bool operator==(const RenderSettings &) const = default;
 
     void fields(this auto &self, auto &&field)
     {
         field("mode", self.mode);
+        if (self.mode != RenderMode::Path)
+        {
+            field("diffuse_transmission", self.diffuse_transmission);
+        }
         field("width", self.extent.width);
         field("height", self.extent.height);
         field("ssaa", self.ssaa);
@@ -421,6 +426,7 @@ struct PreviewLighting
     Vec3 ambient{};
     std::vector<std::uint32_t> disabled_light_nodes{};
     bool gltf_point_shadows{};
+    bool diffuse_transmission{true};
 
     PreviewLighting() = default;
 
@@ -650,6 +656,7 @@ struct RenderRequest
         prepared.ambient = lighting->ambient;
         prepared.disabled_light_nodes = scene.disabled_light_nodes;
         prepared.gltf_point_shadows = lighting->gltf_point_shadows && render.mode == RenderMode::Hybrid;
+        prepared.diffuse_transmission = render.diffuse_transmission;
         prepared.direct.reserve(lighting->lights.size());
         for (std::size_t i = 0; i < lighting->lights.size(); ++i)
         {

@@ -100,6 +100,12 @@ export class AffineTransform
         return {dot(inverse_rows_.x, v), dot(inverse_rows_.y, v), dot(inverse_rows_.z, v)};
     }
 
+    [[nodiscard]] double world_length_along(Vec3 unit_world_direction, double mesh_length) const noexcept
+    {
+        const auto local = to_local_vector(unit_world_direction);
+        return mesh_length / std::hypot(local.x, local.y, local.z);
+    }
+
   private:
     Basis3 axes_;
     Vec3 translation_{};

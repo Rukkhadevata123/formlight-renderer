@@ -102,7 +102,7 @@ LinearColor PreviewRenderer::shade(const RasterHit &hit, PixelCoord pixel, const
     const auto &[id, weights, gradients] = hit.surface;
     const auto &instance = scene_.instance(id.instance);
     const auto &face = instance.triangles[std::to_underlying(id.primitive)];
-    const auto material = scene_.surface_material(face, weights, gradients);
+    auto material = scene_.surface_material(face, weights, gradients, lighting_ && lighting_->diffuse_transmission);
     const auto &base = material.base_color;
     if (base.a == 0)
     {
@@ -110,10 +110,26 @@ LinearColor PreviewRenderer::shade(const RasterHit &hit, PixelCoord pixel, const
     }
     const Vec3 albedo{base.r, base.g, base.b};
     const double transmitted_share = material.transmission * (1 - material.metallic);
+    auto &diffuse = material.diffuse_transmission;
+    if (diffuse.factor > 0 && material.volume.thickness > 0 && std::isfinite(material.volume.attenuation_distance))
+    {
+        // A diffuse ray has no single exit direction. Approximate its path through the volume along the face normal.
+        const auto normal = instance.transform.to_world_normal(face.geometric_normal());
+        const double distance = instance.transform.world_length_along(normal, material.volume.thickness);
+        diffuse.color = component_product(diffuse.color, material.volume.attenuation(distance));
+    }
     Vec3 ambient{};
     if (lighting_)
     {
-        ambient = component_product(albedo, lighting_->ambient) * (material.occlusion * (1 - transmitted_share));
+        // The constant ambient field illuminates both hemispheres.
+        const double back_share = diffuse.factor * (1 - material.metallic) * (1 - material.transmission);
+        ambient =
+            component_product(albedo, lighting_->ambient) * (material.occlusion * (1 - transmitted_share - back_share));
+        if (back_share > 0)
+        {
+            ambient =
+                ambient + component_product(diffuse.color, lighting_->ambient) * (material.occlusion * back_share);
+        }
     }
     if (record)
     {
