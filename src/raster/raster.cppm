@@ -68,6 +68,7 @@ export class RasterTriangle
     void rasterize(VisibilityBuffer target, const SurfaceFilter &accept = {}) const;
 
   private:
+    // TODO: Use std::inplace_vector<RasterVertex, max_clipped_vertices> in C++26 to track the live vertices.
     struct ProjectedPolygon
     {
         std::array<RasterVertex, max_clipped_vertices> vertices{};

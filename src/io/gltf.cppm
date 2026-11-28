@@ -103,7 +103,8 @@ export class GltfScene
     [[nodiscard]] static GltfScene empty_scene();
 
     [[nodiscard]] static std::expected<GltfScene, std::string> load(const std::filesystem::path &path,
-                                                                    GltfContent content);
+                                                                    GltfContent content,
+                                                                    std::optional<AnimationSettings> animation = {});
     void check_output_path(const std::filesystem::path &path) const;
     [[nodiscard]] SurfaceMaterial surface_material(const Triangle &face, Barycentrics weights,
                                                    WeightGradients gradients = {}) const;

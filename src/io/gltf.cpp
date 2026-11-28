@@ -8,6 +8,7 @@ module formlight.gltf;
 import std;
 import formlight.image_codec;
 import formlight.gltf_resources;
+import formlight.gltf_animation;
 import formlight.gltf_mesh;
 import formlight.gltf_texture_transform;
 
@@ -252,7 +253,8 @@ std::vector<std::optional<GltfMaterial>> read_materials(ModelResources &resource
 }
 } // namespace
 
-std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::path &path, GltfContent content)
+std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::path &path, GltfContent content,
+                                                      std::optional<AnimationSettings> animation)
 {
     try
     {
@@ -314,6 +316,10 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
         };
         remember_files(asset.buffers);
         remember_files(asset.images);
+        if (animation)
+        {
+            sample_node_animation(resources, *animation);
+        }
         result.node_instance_slots_.resize(asset.nodes.size());
         std::vector<std::optional<std::size_t>> mesh_slots(asset.meshes.size());
         std::vector<bool> visited(asset.nodes.size());

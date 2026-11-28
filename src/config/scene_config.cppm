@@ -181,6 +181,18 @@ struct SphereSettings
     }
 };
 
+struct AnimationSettings
+{
+    std::uint32_t clip{};
+    double time{}; // Seconds on the glTF clip timeline.
+
+    void fields(this auto &self, auto &&field)
+    {
+        field("clip", self.clip);
+        field("time", self.time);
+    }
+};
+
 struct SceneSettings
 {
     std::filesystem::path asset;
@@ -193,10 +205,12 @@ struct SceneSettings
     Vec3 environment{};
     double metal_fuzz_max{0.5};
     std::vector<HomogeneousMedium> media{};
+    std::optional<AnimationSettings> animation{};
 
     void fields(this auto &self, auto &&field)
     {
         field("asset", self.asset);
+        field("animation", self.animation);
         field("ground", self.ground);
         field("path_materials", self.path_materials);
         field("sampling_targets", self.sampling_targets);
@@ -436,6 +450,7 @@ struct RenderRequest
     ShutterInterval shutter{};
     std::vector<HomogeneousMedium> media{};
     std::optional<std::uint64_t> final_scene_seed{};
+    std::optional<AnimationSettings> animation{};
 };
 
 [[nodiscard]] ImageExtent sample_grid_extent(ImageExtent extent, int ssaa)
@@ -487,6 +502,10 @@ struct RenderRequest
 {
     const auto &[scene, camera, render, lighting, display] = config;
     display.validate();
+    if (scene.animation && (scene.asset.empty() || !std::isfinite(scene.animation->time) || scene.animation->time < 0))
+    {
+        throw std::invalid_argument("scene.animation requires a glTF asset and a finite, nonnegative time in seconds");
+    }
     if (!finite_nonnegative_components(scene.environment))
     {
         throw std::invalid_argument("scene.environment requires three finite, nonnegative channels");
@@ -588,6 +607,7 @@ struct RenderRequest
                           ThinLens{camera.lens.focus_distance, camera.lens.defocus_angle_degrees},
                           shutter,
                           scene.media};
+    request.animation = scene.animation;
     if (request.lens.radius() > 0 && render.mode != RenderMode::Path)
     {
         throw std::invalid_argument("Camera defocus requires path mode");

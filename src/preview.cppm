@@ -241,7 +241,7 @@ void add_final_scene_geometry(GltfScene &scene, std::uint64_t scene_seed);
 export [[nodiscard]] ScenePreview load_preview(const RenderRequest &request)
 {
     auto scene = request.asset.empty() ? std::expected<GltfScene, std::string>{GltfScene::empty_scene()}
-                                       : GltfScene::load(request.asset, GltfContent::Materials);
+                                       : GltfScene::load(request.asset, GltfContent::Materials, request.animation);
     if (!scene)
     {
         throw std::runtime_error(scene.error());

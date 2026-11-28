@@ -40,7 +40,7 @@ export struct ModelResources
     std::map<Path, std::vector<std::byte>> files{};
 
     std::span<const std::byte> buffer_bytes(std::size_t index);
-    const fastgltf::Accessor &geometry_accessor(std::size_t index);
+    const fastgltf::Accessor &dense_accessor(std::size_t index);
 
     Path local_path(const fastgltf::sources::URI &source) const
     {
@@ -108,12 +108,12 @@ std::span<const std::byte> ModelResources::buffer_bytes(std::size_t index)
     return loaded_bytes(buffer.data);
 }
 
-const fastgltf::Accessor &ModelResources::geometry_accessor(std::size_t index)
+const fastgltf::Accessor &ModelResources::dense_accessor(std::size_t index)
 {
     const auto &accessor = asset.accessors.at(index);
     if (accessor.sparse)
     {
-        throw std::runtime_error("Sparse geometry accessors are not supported yet");
+        throw std::runtime_error("Sparse accessors are not supported yet");
     }
     if (accessor.bufferViewIndex)
     {

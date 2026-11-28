@@ -76,6 +76,12 @@ export RenderAction apply_render_options(SceneConfig &config, std::span<char *> 
         {
             config.render.ssaa = numeric_option<int>(option, value);
         }
+        else if (option == "--animation-time")
+        {
+            auto pose = config.scene.animation.value_or(AnimationSettings{});
+            pose.time = numeric_option<double>(option, value);
+            config.scene.animation = pose;
+        }
         else if (option == "--light-samples")
         {
             config.render.sampling.samples = numeric_option<std::uint32_t>(option, value);

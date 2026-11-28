@@ -103,7 +103,7 @@ $cli = ".\build\release\formlight-renderer.exe"
 
 - **几何与切线**（[网格导入](../src/io/gltf/mesh.cppm)）：
   - 支持 `TRIANGLES`、`TRIANGLE_STRIP` 与 `TRIANGLE_FAN`，导入时统一展开为三角形列表。
-  - 当前导入静态网格。带蒙皮的网格节点或带 morph target 的图元会在加载时报错，即使模型只用固定权重变形。
+  - 网格实例可以随节点动画平移、旋转或缩放。带蒙皮的网格节点或带 morph target 的图元会在加载时报错，即使模型只用固定权重变形。
   - 缺少 `NORMAL` 属性时，加载器按相邻三角形面积加权生成平滑顶点法线（注意：glTF 2.0 规范对此约定逐面平面法线，共享顶点的折面外观会略有不同，见 [glTF 几何规范](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#meshes-overview)）。
   - 法线贴图优先使用自带 `TANGENT`；缺失时按法线贴图所选 UV 集自动生成 MikkTSpace 切线。
 - **纹理与可见性**（[纹理变换](../src/io/gltf/texture_transform.cppm) · [纹理过滤](../src/texture.cppm) · [材质可见性](../src/io/gltf.cpp)）：
@@ -111,6 +111,37 @@ $cli = ".\build\release\formlight-renderer.exe"
   - 底色与自发光按 sRGB 解码到线性空间；金属度、粗糙度、AO 与法线贴图保持线性读取（法线 Mipmap 降采样后自动重新单位化）。
   - 光栅片元用精确解析屏幕导数选择 Mip 层级；当前路径命中固定采样第 0 层。
   - `OPAQUE` 和通过阈值的 `MASK` 参与主可见性。光栅与混合模式在最近的不透光表面之前逐像素排序，合成透射和 `BLEND` 层。`doubleSided` 同时作用于相机与投影面。体积边界按正面入射计算一次烘焙厚度。
+
+### 萤火虫节点动画定格
+
+![固定机位下第一只萤火虫在 0 到 1 秒间飞过叶片](images/firefly-node-animation.gif)
+
+上图取 Diffuse Transmission Plant 的第 0 个动画片段，每隔 0.05 秒用 CLI 渲染一帧，再放慢回放。虫身沿位移轨道飞行，四片翅膀各自在父节点下旋转。两盏随动点灯此时尚未参与照明。模型与动画署名见[展示图素材](../assets/README.md#gallery-image-credits)。
+
+可用通用预览打开该 GLB，另存为 `build/plant.toml`。复现动图机位时，将画幅设为 640×480、`ssaa = 1`，用下面的相机替换保存的 `[camera]`，并加入动画片段与时间。
+
+```toml
+[camera]
+auto_frame = false
+position = [0.465, 0.667, -0.338]
+target = [0.152, 0.640, 0.004]
+vertical_fov_degrees = 20
+
+[scene.animation]
+clip = 0
+time = 1.0
+```
+
+```powershell
+$cli = ".\build\release\formlight-renderer.exe"
+& $cli --scene build/plant.toml --animation-time 0 --output build/firefly-0.png
+& $cli --scene build/plant.toml --animation-time 1 --output build/firefly-1.png
+.\build\release\formlight-viewer.exe --scene build/plant.toml
+```
+
+`time` 的单位是秒，`clip` 是从 0 起的 glTF 动画索引。CLI 时间覆盖 TOML，单独传 `--animation-time` 默认选片段 0。两者均省略时保留模型默认姿态，此姿态可能与第 0 秒的关键帧不同。定格在加载时求值，viewer 的 **Save Scene As** 保留所选片段和时间。
+
+每条轨道在自己的首末关键帧处钳制。`LINEAR` 对平移和缩放做线性插值，对旋转四元数沿短弧做球面插值。`STEP` 在到达下一个关键帧前保持前值。选中含 `CUBICSPLINE` 的片段会报告暂未支持。局部姿态求出后继续按父子层级合成世界变换，共享网格仍保留同一份顶点数据。[动画采样](../src/io/gltf/animation.cppm) · [节点与实例回归](../tests/gltf/nested_instances_test.cpp) · [glTF 动画规范](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#animations)
 
 ## 6. glTF 模型展示与透射验收
 

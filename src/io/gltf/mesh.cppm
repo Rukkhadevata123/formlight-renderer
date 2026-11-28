@@ -89,7 +89,7 @@ void read_texcoords(ModelResources &resources, const fastgltf::Primitive &primit
             continue;
         }
         present[set] = true;
-        const auto &uvs = resources.geometry_accessor(attribute->accessorIndex);
+        const auto &uvs = resources.dense_accessor(attribute->accessorIndex);
         if (uvs.type != fastgltf::AccessorType::Vec2)
         {
             throw std::runtime_error(std::format("Mesh {} primitive {}: {} must supply one VEC2 per position",
@@ -170,7 +170,7 @@ IndexedFaces read_indices(ModelResources &resources, const fastgltf::Primitive &
                           std::size_t previous_faces, PrimitiveLocation location)
 {
     // GenerateMeshIndices supplies consecutive indices for non-indexed primitives.
-    const auto &accessor = resources.geometry_accessor(primitive.indicesAccessor.value());
+    const auto &accessor = resources.dense_accessor(primitive.indicesAccessor.value());
     using enum fastgltf::ComponentType;
     if (accessor.type != fastgltf::AccessorType::Scalar || accessor.normalized ||
         (accessor.componentType != UnsignedByte && accessor.componentType != UnsignedShort &&
@@ -281,7 +281,7 @@ export std::vector<Triangle> read_mesh(ModelResources &resources, std::size_t me
         {
             throw std::runtime_error("Triangle primitive is missing POSITION");
         }
-        const auto &positions = resources.geometry_accessor(position->accessorIndex);
+        const auto &positions = resources.dense_accessor(position->accessorIndex);
         check_attribute_counts(asset, primitive, positions.count, location);
         std::vector<TriangleVertex> vertices(positions.count);
         fastgltf::iterateAccessorWithIndex<fastgltf::math::fvec3>(
@@ -297,7 +297,7 @@ export std::vector<Triangle> read_mesh(ModelResources &resources, std::size_t me
         const auto normal = primitive.findAttribute("NORMAL");
         if (normal != primitive.attributes.end())
         {
-            const auto &normals = resources.geometry_accessor(normal->accessorIndex);
+            const auto &normals = resources.dense_accessor(normal->accessorIndex);
             if (normals.type != fastgltf::AccessorType::Vec3)
             {
                 throw std::runtime_error("NORMAL must supply one VEC3 per position");
@@ -312,7 +312,7 @@ export std::vector<Triangle> read_mesh(ModelResources &resources, std::size_t me
                                   tangent != primitive.attributes.end();
         if (use_tangents)
         {
-            const auto &accessor = resources.geometry_accessor(tangent->accessorIndex);
+            const auto &accessor = resources.dense_accessor(tangent->accessorIndex);
             if (accessor.type != fastgltf::AccessorType::Vec4)
             {
                 throw std::runtime_error("TANGENT must supply one VEC4 per position");
@@ -332,7 +332,7 @@ export std::vector<Triangle> read_mesh(ModelResources &resources, std::size_t me
         if (const auto color = primitive.findAttribute("COLOR_0");
             content == GltfContent::Materials && color != primitive.attributes.end())
         {
-            read_vertex_colors(asset, resources.geometry_accessor(color->accessorIndex), vertices);
+            read_vertex_colors(asset, resources.dense_accessor(color->accessorIndex), vertices);
         }
         const auto start = triangles.size();
         const auto faces = read_indices(resources, primitive, vertices.size(), start, location);

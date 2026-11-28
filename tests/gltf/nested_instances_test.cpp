@@ -70,6 +70,22 @@ void check_picks(const GltfScene &scene)
         }
     }
 }
+void check_pose(const std::filesystem::path &asset, double time, Vec3 origin, Vec3 x_axis)
+{
+    const auto scene = GltfScene::load(asset, GltfContent::Geometry, AnimationSettings{.time = time});
+    if (!scene)
+    {
+        throw std::runtime_error(scene.error());
+    }
+    const auto &instance = scene->instance(InstanceId{1});
+    const auto offset = abs_components(instance.transform.to_world_point({}) - origin);
+    const auto axis = abs_components(instance.transform.to_world_vector({1, 0, 0}) - x_axis);
+    if (std::max({offset.x, offset.y, offset.z, axis.x, axis.y, axis.z}) > 1e-6 ||
+        instance.triangles.data() != scene->instance(InstanceId{3}).triangles.data())
+    {
+        throw std::runtime_error(std::format("Unexpected animated parent/child transform or mesh copy at {} s", time));
+    }
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -86,6 +102,11 @@ try
     }
     check_instances(*scene);
     check_picks(*scene);
+    // A meshless parent translates. Its child rotates 120 degrees on the shortest arc and steps to double X scale.
+    check_pose(argv[1], 0, {2, 1, 0}, {1, 0, 0});
+    check_pose(argv[1], 1, {3, 1, 0}, {std::sqrt(3.0) / 2, 0.5, 0});
+    check_pose(argv[1], 2.5, {6, 1, 0}, {-1, std::sqrt(3.0), 0});
+    check_pose(argv[1], 7, {6, 1, 0}, {-1, std::sqrt(3.0), 0});
     return 0;
 }
 catch (const std::exception &error)

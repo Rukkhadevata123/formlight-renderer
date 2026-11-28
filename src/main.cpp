@@ -14,6 +14,7 @@ auto main(int argc, char **argv) -> int
             "       formlight-renderer --scene SCENE.toml (--output IMAGE.png | --pixel X Y)\n"
             "       formlight-renderer --preset many_balls|final_scene (--output IMAGE.png | --pixel X Y) "
             "[--scene-seed N]\n"
+            "                         [--animation-time SECONDS]\n"
             "                         [--mode raster|hybrid|path] [--ssaa 1|2] [--light-samples N] [--seed N]\n"
             "                         [--path-samples N] [--batch-size N] [--max-bounces N] [--bounce-sampling "
             "cosine|light_mixture]\n"
