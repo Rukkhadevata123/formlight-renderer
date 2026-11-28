@@ -72,7 +72,7 @@ $cli = ".\build\release\formlight-renderer.exe"
 
 ## 六模型同机位验收
 
-首页六模型拼图均基于[通用模型预览](../scenes/lighting/model-preview.toml)（自动取景、地面、`800×600`、`2×2 SSAA`、种子 `7`、Reinhard；拼图仅对最终帧裁切、缩放并加标题）。将同一配置分别在接入透射前的 `8b1aaf9` 与完成厚玻璃后的 `97c592b` 上渲染，统计整幅 RGB8 发生变化的像素数：
+首页六模型拼图均基于[通用模型预览](../scenes/lighting/model-preview.toml)（自动取景、地面、`800×600`、`2×2 SSAA`、种子 `7`、Reinhard；拼图仅对最终帧裁切、缩放并加标题）。将同一配置在接入透射与厚玻璃前后对比渲染，统计整幅 RGB8 发生变化的像素数：
 
 | 模型 | 变化像素 / 480,000 | 原画幅观察点 |
 | --- | ---: | --- |
@@ -82,7 +82,7 @@ $cli = ".\build\release\formlight-renderer.exe"
 
 ![同机位裁切，上排为概念车车窗，下排为棋兵，左列为接入透射前，右列为接入厚玻璃后的结果](images/gltf-glass-comparison.png)
 
-在 `264a6af` 上按归档配置重新出图，六模型、十二球、双球与棋兵两档厚度共十张原帧的 RGB8 均逐像素一致。用当前版本复现这组基线中的植物时，在 `[scene]` 中设置 `disabled_light_nodes = [3, 14]`，并在 `[render]` 中设置 `diffuse_transmission = false`，即可重放拍摄六图时的灯光和材质。
+若要复现六模型拼图中的植物原帧（拍摄于叶背漫透射与萤火虫点灯接入之前），在 `[scene]` 中设置 `disabled_light_nodes = [3, 14]`，并在 `[render]` 中设置 `diffuse_transmission = false`，即可还原当时的灯光和材质。
 
 ## 可预览的几何与材质
 

@@ -69,7 +69,7 @@ The same room with a closed, smooth-shaded icosphere in front of the block. The 
 
 ## earthmap.jpg
 
-The Earth scene uses the same JPEG as the Rust reference renderer. Its SHA-256 matches the file supplied with *Ray Tracing: The Next Week*. [Upstream image](https://raytracing.github.io/images/earthmap.jpg) · [Book example](https://raytracing.github.io/books/RayTracingTheNextWeek.html#imagetexturemapping/renderingtheimagetexture)
+Earth texture from *Ray Tracing: The Next Week*. [Upstream image](https://raytracing.github.io/images/earthmap.jpg) · [Book example](https://raytracing.github.io/books/RayTracingTheNextWeek.html#imagetexturemapping/renderingtheimagetexture)
 
 ## Viewer font
 
