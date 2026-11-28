@@ -213,6 +213,45 @@ bool edit_lighting(ViewerSession &session, auto edit)
     }
     return changed;
 }
+
+bool edit_animation(ViewerSession &session)
+{
+    const auto duration = session.animation_duration();
+    if (!duration)
+    {
+        return false;
+    }
+    ImGui::SeparatorText("Animation");
+    const bool playing = session.playing();
+    ImGui::BeginDisabled(*duration <= 0);
+    const bool toggle = ImGui::Button(playing ? "Pause" : "Play");
+    ImGui::SameLine();
+    ImGui::Checkbox("Loop", &session.loop_animation);
+    ImGui::EndDisabled();
+
+    const auto pose = playing ? session.displayed_animation() : session.applied_config().scene.animation;
+    double time = pose ? std::min(pose->time, *duration) : 0.0;
+    constexpr double start = 0;
+    const bool scrubbed = ImGui::SliderScalar("Time", ImGuiDataType_Double, &time, &start, &*duration, "%.3f s",
+                                              ImGuiSliderFlags_AlwaysClamp);
+    if (scrubbed || (!pose && !playing && ImGui::Button("Sample at 0 s")))
+    {
+        session.seek_animation(time);
+        return true;
+    }
+    if (toggle)
+    {
+        if (playing)
+        {
+            session.pause_animation();
+        }
+        else
+        {
+            session.play_animation();
+        }
+    }
+    return toggle;
+}
 } // namespace
 
 export class SettingsPanel
@@ -221,30 +260,20 @@ export class SettingsPanel
     void draw(ViewerDocument &document, std::int64_t max_texture_size)
     {
         auto &session = document.session();
-        if (const auto duration = session.animation_duration())
+        try
         {
-            ImGui::SeparatorText("Animation");
-            const auto pose = session.applied_config().scene.animation;
-            double time = pose ? std::min(pose->time, *duration) : 0.0;
-            constexpr double start = 0;
-            const bool scrubbed = ImGui::SliderScalar("Time", ImGuiDataType_Double, &time, &start, &*duration, "%.3f s",
-                                                      ImGuiSliderFlags_AlwaysClamp);
-            if (scrubbed || (!pose && ImGui::Button("Sample at 0 s")))
+            if (edit_animation(session))
             {
-                try
-                {
-                    session.seek_animation(time);
-                    error_.clear();
-                }
-                catch (const std::exception &error)
-                {
-                    error_ = error.what();
-                }
+                error_.clear();
             }
         }
-        else if (!session.animation_error().empty())
+        catch (const std::exception &error)
         {
-            ImGui::TextWrapped("Animation unavailable: %s", session.animation_error().data());
+            error_ = error.what();
+        }
+        if (!session.animation_error().empty())
+        {
+            ImGui::TextWrapped("Animation: %s", session.animation_error().data());
         }
         const auto edit = [&](auto &value) { return edit_value(value, invalid_); };
         ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInput, true);

@@ -80,6 +80,32 @@ void check_animation_seek(const std::filesystem::path &asset)
         }
         check_image(*settled, snapshot);
     }
+
+    using namespace std::chrono_literals;
+    session.play_animation(now); // Start at 1 s. The worker skips two complete 2.5 s loops.
+    const auto &wrapped = await_frame(session, now + 4250ms);
+    if (session.displayed_animation().value().time != 0.25 || !session.playing())
+    {
+        throw std::runtime_error("Looping must preserve elapsed wall time and the fractional remainder");
+    }
+    check_image(wrapped, session.scene_snapshot());
+    (void)session.update({}, now + 4500ms); // Queue another pose before Pause sees its result.
+    session.pause_animation();
+    const auto paused = session.scene_snapshot();
+    if (session.playing() || paused.scene.animation.value().time != 0.25)
+    {
+        throw std::runtime_error("Pause must freeze the displayed pose");
+    }
+    check_image(await_frame(session, now + 10s), paused);
+
+    session.loop_animation = false;
+    session.play_animation(now + 10s);
+    const auto &end = await_frame(session, now + 13s);
+    if (session.playing() || session.scene_snapshot().scene.animation.value().time != 2.5)
+    {
+        throw std::runtime_error("Non-looping playback must settle on the final key");
+    }
+    check_image(end, session.scene_snapshot());
 }
 
 void check_frame_replacement(const std::filesystem::path &asset, const std::filesystem::path &external_model)

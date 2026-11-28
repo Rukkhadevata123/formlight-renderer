@@ -135,9 +135,24 @@ export class ViewerSession
     }
     [[nodiscard]] std::string_view animation_error() const
     {
+        if (!playback_error_.empty())
+        {
+            return playback_error_;
+        }
         return scene_ ? std::string_view{scene_->preview.scene.animation_error()} : std::string_view{};
     }
     void seek_animation(double seconds);
+    void play_animation(Clock::time_point now = Clock::now());
+    void pause_animation();
+    [[nodiscard]] bool playing() const
+    {
+        return playback_.has_value();
+    }
+    bool loop_animation{true};
+    [[nodiscard]] std::optional<AnimationSettings> displayed_animation() const
+    {
+        return frame_ ? frame_->request.animation : std::nullopt;
+    }
     void apply_settings();
     void cancel_path_render();
     void resume_path_render()
@@ -206,6 +221,7 @@ export class ViewerSession
         ImageExtent full_extent;
         PreviewView view;
         RenderMode mode;
+        std::optional<AnimationSettings> animation;
     };
     struct TimedImage
     {
@@ -220,6 +236,13 @@ export class ViewerSession
         TimedImage result;
         std::uint32_t path_target{}; // The displayed goal can increase while the next batch is running.
     };
+    struct Playback
+    {
+        Clock::time_point started;
+        double start_seconds;
+    };
+    void set_animation_pose(std::optional<AnimationSettings> pose);
+    void advance_playback(Clock::time_point now);
     void select(std::optional<PixelCoord> pixel);
     void invalidate_report();
     void navigate(const ViewportInput &input, Clock::time_point now);
@@ -235,6 +258,8 @@ export class ViewerSession
     AppliedSettings applied_;
     std::shared_ptr<ViewerScene> scene_;
     std::optional<Frame> frame_;
+    std::optional<Playback> playback_;
+    std::string playback_error_;
     bool redisplay_{};
     bool path_cancelled_{};
     std::optional<PixelCoord> selection_;
@@ -271,7 +296,12 @@ SceneConfig ViewerSession::scene_snapshot() const
         throw std::logic_error("The scene camera is still loading");
     }
     auto snapshot = applied_.config;
-    const auto camera = scene_->preview.view.camera.view();
+    const bool use_displayed = playing() && frame_;
+    if (use_displayed)
+    {
+        snapshot.scene.animation = displayed_animation();
+    }
+    const auto camera = use_displayed ? frame_->request.view.camera.view() : scene_->preview.view.camera.view();
     // Navigation changes the pose but preserves the authored vertical FOV in degrees.
     snapshot.camera.auto_frame = false;
     snapshot.camera.position = camera.position;

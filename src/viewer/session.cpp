@@ -37,6 +37,7 @@ void ViewerSession::cancel_path_render()
 {
     if (applied_.request.mode == RenderMode::Path && updating())
     {
+        pause_animation();
         path_cancelled_ = true;
         if (rendering_)
         {
@@ -52,17 +53,25 @@ void ViewerSession::seek_animation(double seconds)
     {
         throw std::invalid_argument("Seeking requires a loaded animation and a finite time");
     }
-    seconds = std::clamp(seconds, 0.0, *duration);
     auto pose = applied_.request.animation.value_or(AnimationSettings{});
-    if (applied_.request.animation && pose.time == seconds)
+    pose.time = std::clamp(seconds, 0.0, *duration);
+    set_animation_pose(pose);
+    playback_.reset();
+    playback_error_.clear();
+}
+
+void ViewerSession::set_animation_pose(std::optional<AnimationSettings> pose)
+{
+    const auto current = applied_.request.animation;
+    if ((!current && !pose) || (current && pose && current->time == pose->time))
     {
         return;
     }
-    pose.time = seconds;
     auto request = applied_.request;
     request.camera = scene_->preview.view.camera;
     auto &source = scene_->animation_source;
-    auto next = std::make_shared<ViewerScene>(source, prepare_preview(source->sampled_pose(seconds), request));
+    auto sampled = pose ? source->sampled_pose(pose->time) : *source;
+    auto next = std::make_shared<ViewerScene>(source, prepare_preview(std::move(sampled), request));
     next->orbit = scene_->orbit;
     scene_ = std::move(next);
     draft_.scene.animation = applied_.config.scene.animation = applied_.request.animation = pose;
@@ -73,6 +82,73 @@ void ViewerSession::seek_animation(double seconds)
     if (rendering_ && rendering_->request.mode == RenderMode::Path)
     {
         rendering_->cancel();
+    }
+}
+
+void ViewerSession::play_animation(Clock::time_point now)
+{
+    const auto duration = animation_duration().value_or(0);
+    if (playing() || duration <= 0)
+    {
+        return;
+    }
+    auto pose = applied_.request.animation.value_or(AnimationSettings{});
+    if (pose.time >= duration)
+    {
+        pose.time = 0;
+    }
+    set_animation_pose(pose);
+    path_cancelled_ = false;
+    playback_error_.clear();
+    playback_ = Playback{now, pose.time};
+}
+
+void ViewerSession::pause_animation()
+{
+    if (!playing())
+    {
+        return;
+    }
+    playback_.reset();
+    if (frame_)
+    {
+        // The next pose may already be rendering. Freeze the pose that reached the viewport.
+        set_animation_pose(displayed_animation());
+        if (rendering_ && rendering_->request.scene != scene_)
+        {
+            rendering_->cancel();
+        }
+    }
+}
+
+void ViewerSession::advance_playback(Clock::time_point now)
+{
+    const double duration = *animation_duration();
+    const double elapsed = std::chrono::duration<double>(now - playback_->started).count();
+    auto pose = *applied_.request.animation;
+    pose.time = playback_->start_seconds + elapsed;
+    if (pose.time >= duration)
+    {
+        if (loop_animation)
+        {
+            pose.time = std::fmod(pose.time, duration);
+            playback_ = Playback{now, pose.time};
+        }
+        else
+        {
+            pose.time = duration;
+            playback_.reset();
+        }
+    }
+    try
+    {
+        set_animation_pose(pose);
+    }
+    catch (const std::invalid_argument &error)
+    {
+        // A scale track can cross zero between two valid poses.
+        playback_.reset();
+        playback_error_ = std::format("At {:.3f} s: {}", pose.time, error.what());
     }
 }
 
@@ -159,7 +235,8 @@ void ViewerSession::schedule_render(Clock::time_point now)
         view.path_sampling.samples = completed + batch;
     }
     rendering_.emplace(
-        FrameRequest{scene_, requested_, quality, navigating, applied_.request.extent, view, mode},
+        FrameRequest{scene_, requested_, quality, navigating, applied_.request.extent, view, mode,
+                     applied_.request.animation},
         [previous = std::move(previous), accumulation = std::move(accumulation), batch, &scene = scene_->preview.scene,
          lighting = applied_.request.lighting, mode, view](std::stop_token stop) mutable
         {
@@ -246,6 +323,11 @@ const ColorImage *ViewerSession::update(const ViewportInput &input, Clock::time_
             published = &frame_->result.image;
         }
         rendering_.reset();
+    }
+    // Sample the wall clock once a worker is free, skipping poses that could never be presented.
+    if (playing() && !rendering_)
+    {
+        advance_playback(now);
     }
     schedule_render(now);
     if (selection_ && !report_ && !inspecting_)
