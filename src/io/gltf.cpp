@@ -266,9 +266,9 @@ GltfMaterial read_material(const fastgltf::Material &material, TextureLoader &te
     return result;
 }
 
-std::vector<std::optional<GltfMaterial>> read_materials(ModelResources &resources,
-                                                        std::span<const std::vector<Triangle>> meshes,
-                                                        std::vector<TextureImage> &images)
+std::vector<std::optional<GltfMaterial>> read_materials(
+    ModelResources &resources, std::span<const std::shared_ptr<const std::vector<Triangle>>> meshes,
+    std::vector<TextureImage> &images)
 {
     const auto &asset = resources.asset;
     TextureLoader textures{resources, images};
@@ -276,7 +276,7 @@ std::vector<std::optional<GltfMaterial>> read_materials(ModelResources &resource
     materials[0] = GltfMaterial{};
     for (const auto &mesh : meshes)
     {
-        for (const auto &face : mesh)
+        for (const auto &face : *mesh)
         {
             auto &slot = materials.at(face.material_index);
             if (!slot)
@@ -289,8 +289,51 @@ std::vector<std::optional<GltfMaterial>> read_materials(ModelResources &resource
 }
 } // namespace
 
+struct GltfScene::Animation
+{
+    NodeAnimation clip;
+    struct Node
+    {
+        std::size_t index;
+        std::optional<std::size_t> parent;
+    };
+    std::vector<Node> hierarchy;
+};
+
+std::optional<double> GltfScene::animation_duration() const
+{
+    return animation_ ? std::optional{animation_->clip.duration} : std::nullopt;
+}
+
+GltfScene GltfScene::sampled_pose(double time) const
+{
+    if (!animation_)
+    {
+        throw std::logic_error("No retained animation clip");
+    }
+    auto world = animation_->clip.local_matrices(time);
+    GltfScene pose{*this};
+    for (const auto &[index, parent] : animation_->hierarchy)
+    {
+        if (parent)
+        {
+            world[index] = world[*parent] * world[index];
+        }
+        if (const auto slot = node_instance_slots_[index])
+        {
+            pose.instances_[*slot].transform = instance_transform(world[index]);
+        }
+    }
+    for (auto &entry : pose.point_lights_)
+    {
+        const auto &p = world[entry.node][3];
+        entry.light.set_position({p[0], p[1], p[2]});
+    }
+    return pose;
+}
+
 std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::path &path, GltfContent content,
-                                                      std::optional<AnimationSettings> animation)
+                                                      std::optional<AnimationSettings> animation, bool retain_animation)
 {
     try
     {
@@ -317,17 +360,41 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
         }
         const auto &scene = asset.scenes[scene_index];
 
+        std::shared_ptr<Animation> retained;
+        std::vector<fastgltf::math::nmat4x4> locals;
+        GltfScene result;
+        if (animation || (retain_animation && !asset.animations.empty()))
+        {
+            try
+            {
+                retained = std::make_shared<Animation>(
+                    Animation{NodeAnimation{resources, animation.value_or(AnimationSettings{}).clip}, {}});
+                if (animation)
+                {
+                    locals = retained->clip.local_matrices(animation->time);
+                }
+            }
+            catch (const std::runtime_error &error)
+            {
+                if (animation)
+                {
+                    throw;
+                }
+                // A clip outside the supported subset can still be opened in its authored rest pose.
+                result.animation_error_ = error.what();
+            }
+        }
         struct PendingNode
         {
             std::size_t index;
             fastgltf::math::nmat4x4 parent;
+            std::optional<std::size_t> parent_index;
         };
         std::vector<PendingNode> pending;
         for (const auto root : scene.nodeIndices | std::views::reverse)
         {
-            pending.push_back({root, fastgltf::math::nmat4x4{}});
+            pending.push_back({root, fastgltf::math::nmat4x4{}, {}});
         }
-        GltfScene result;
         result.requires_punctual_lights =
             std::ranges::contains(asset.extensionsRequired, fastgltf::extensions::KHR_lights_punctual);
         result.requires_preview_optics =
@@ -356,16 +423,13 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
         };
         remember_files(asset.buffers);
         remember_files(asset.images);
-        if (animation)
-        {
-            sample_node_animation(resources, *animation);
-        }
+
         result.node_instance_slots_.resize(asset.nodes.size());
         std::vector<std::optional<std::size_t>> mesh_slots(asset.meshes.size());
         std::vector<bool> visited(asset.nodes.size());
         while (!pending.empty())
         {
-            const auto [index, parent] = pending.back();
+            const auto [index, parent, parent_index] = pending.back();
             pending.pop_back();
             const auto &node = asset.nodes.at(index);
             if (visited[index])
@@ -373,7 +437,11 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
                 throw std::runtime_error("Scene node appears more than once in the hierarchy");
             }
             visited[index] = true;
-            const auto world = fastgltf::getTransformMatrix(node, parent);
+            const auto world = locals.empty() ? fastgltf::getTransformMatrix(node, parent) : parent * locals[index];
+            if (retain_animation && retained)
+            {
+                retained->hierarchy.push_back({index, parent_index});
+            }
             if (content == GltfContent::Materials && node.lightIndex)
             {
                 const auto &light = asset.lights.at(*node.lightIndex);
@@ -397,20 +465,30 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
                 if (!slot)
                 {
                     slot = result.meshes_.size();
-                    result.meshes_.push_back(read_mesh(resources, *node.meshIndex, content));
+                    result.meshes_.push_back(
+                        std::make_shared<const std::vector<Triangle>>(read_mesh(resources, *node.meshIndex, content)));
                 }
                 result.node_instance_slots_[index] = result.instances_.size();
                 result.instances_.push_back(
-                    {InstanceId{static_cast<std::uint32_t>(index)}, result.meshes_[*slot], instance_transform(world)});
+                    {InstanceId{static_cast<std::uint32_t>(index)}, *result.meshes_[*slot], instance_transform(world)});
             }
             for (const auto child : node.children | std::views::reverse)
             {
-                pending.push_back({child, world});
+                pending.push_back({child, world, index});
             }
         }
         if (content == GltfContent::Materials)
         {
-            result.materials_ = read_materials(resources, result.meshes_, result.images_);
+            std::vector<TextureImage> images;
+            result.materials_ = read_materials(resources, result.meshes_, images);
+            for (auto &image : images)
+            {
+                result.images_.push_back(std::make_shared<const TextureImage>(std::move(image)));
+            }
+        }
+        if (retain_animation)
+        {
+            result.animation_ = std::move(retained);
         }
         return result;
     }
@@ -451,7 +529,7 @@ void GltfScene::add_spheres(std::span<const SphereSettings> additions)
         return;
     }
     auto slots = sphere_image_slots_;
-    std::vector<TextureImage> textures;
+    std::vector<std::shared_ptr<const TextureImage>> textures;
     std::vector<MarbleTexture> marbles;
     std::vector<CheckerTexture> checkers;
     std::vector<GltfMaterial> materials;
@@ -485,7 +563,7 @@ void GltfScene::add_spheres(std::span<const SphereSettings> additions)
             if (inserted)
             {
                 auto image = decode_external_image(path, read_resource_bytes(path), RgbEncoding::Srgb);
-                textures.emplace_back(std::move(image), TextureUsage::Color);
+                textures.push_back(std::make_shared<const TextureImage>(std::move(image), TextureUsage::Color));
             }
             material.base_color_texture =
                 TextureBinding{slot->second, {.u = WrapMode::Repeat, .v = WrapMode::ClampToEdge}};
@@ -633,13 +711,14 @@ void GltfScene::add_mesh(std::vector<Triangle> mesh, GltfMaterial material, std:
     meshes_.reserve(meshes_.size() + 1);
     node_instance_slots_.reserve(node_instance_slots_.size() + transforms.size());
     instances_.reserve(instances_.size() + transforms.size());
+    auto buffer = std::make_shared<const std::vector<Triangle>>(std::move(mesh));
     materials_.emplace_back(material);
-    meshes_.push_back(std::move(mesh));
+    meshes_.push_back(std::move(buffer));
     for (const auto &transform : transforms)
     {
         const InstanceId id{static_cast<std::uint32_t>(node_instance_slots_.size())};
         node_instance_slots_.push_back(instances_.size());
-        instances_.push_back({id, meshes_.back(), transform});
+        instances_.push_back({id, *meshes_.back(), transform});
     }
 }
 
@@ -654,7 +733,7 @@ LinearColor GltfScene::sample(const TextureBinding &binding, const Triangle &fac
         uv = transform->point(uv);
         footprint = {transform->vector(footprint.dx), transform->vector(footprint.dy)};
     }
-    return images_[binding.image].sample(uv, binding.sampler, footprint);
+    return images_[binding.image]->sample(uv, binding.sampler, footprint);
 }
 
 LinearColor GltfScene::sample_base_color(const GltfMaterial &material, const Triangle &face, Barycentrics weights,
@@ -677,7 +756,7 @@ SurfaceMaterial GltfScene::surface_material(const SphereInstance &sphere, Vec3 o
     auto color = mat.base_color_factor;
     if (const auto &binding = mat.base_color_texture)
     {
-        const auto texel = images_[binding->image].sample(sphere_uv(outward_normal), binding->sampler);
+        const auto texel = images_[binding->image]->sample(sphere_uv(outward_normal), binding->sampler);
         color.r *= texel.r;
         color.g *= texel.g;
         color.b *= texel.b;

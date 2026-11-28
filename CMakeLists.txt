@@ -285,7 +285,8 @@ if(BUILD_TESTING)
         add_executable(viewer_navigation_test tests/viewer_navigation_test.cpp)
         target_link_libraries(viewer_navigation_test PRIVATE formlight_viewer_session)
         add_test(NAME viewer_navigation COMMAND viewer_navigation_test "${CMAKE_CURRENT_SOURCE_DIR}/assets/BoxTextured.glb"
-            "${CMAKE_CURRENT_SOURCE_DIR}/assets/DualUvPanel/DualUvPanel.gltf")
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets/DualUvPanel/DualUvPanel.gltf"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/nested-instances.gltf")
         set_tests_properties(viewer_navigation PROPERTIES TIMEOUT 15)
         add_executable(viewer_path_progress_test tests/viewer_path_progress_test.cpp)
         target_link_libraries(viewer_path_progress_test PRIVATE formlight_viewer_session)

@@ -45,6 +45,37 @@ void ViewerSession::cancel_path_render()
     }
 }
 
+void ViewerSession::seek_animation(double seconds)
+{
+    const auto duration = animation_duration();
+    if (!duration || !std::isfinite(seconds))
+    {
+        throw std::invalid_argument("Seeking requires a loaded animation and a finite time");
+    }
+    seconds = std::clamp(seconds, 0.0, *duration);
+    auto pose = applied_.request.animation.value_or(AnimationSettings{});
+    if (applied_.request.animation && pose.time == seconds)
+    {
+        return;
+    }
+    pose.time = seconds;
+    auto request = applied_.request;
+    request.camera = scene_->preview.view.camera;
+    auto &source = scene_->animation_source;
+    auto next = std::make_shared<ViewerScene>(source, prepare_preview(source->sampled_pose(seconds), request));
+    next->orbit = scene_->orbit;
+    scene_ = std::move(next);
+    draft_.scene.animation = applied_.config.scene.animation = applied_.request.animation = pose;
+    ++requested_;
+    path_cancelled_ = false;
+    refine_after_ = Clock::time_point::min();
+    select(std::nullopt);
+    if (rendering_ && rendering_->request.mode == RenderMode::Path)
+    {
+        rendering_->cancel();
+    }
+}
+
 void ViewerSession::apply_settings()
 {
     if (can_extend_paths(applied_.config, draft_))
@@ -92,7 +123,8 @@ void ViewerSession::schedule_render(Clock::time_point now)
     view.path_sampling = applied_.request.path_sampling;
     view.lens = applied_.request.lens;
     view.shutter = applied_.request.shutter;
-    const bool navigating = frame_ && frame_->request.revision != requested_ && requested_ > settings_revision_;
+    const bool same_pose = frame_ && frame_->request.scene == scene_;
+    const bool navigating = same_pose && frame_->request.revision != requested_ && requested_ > settings_revision_;
     if (!navigating && now < refine_after_)
     {
         return;
@@ -109,7 +141,7 @@ void ViewerSession::schedule_render(Clock::time_point now)
     {
         view.area_light_pattern = AreaLightPattern::Center;
     }
-    auto previous = frame_ ? std::optional{frame_->result.renderer} : std::nullopt;
+    auto previous = same_pose ? std::optional{frame_->result.renderer} : std::nullopt;
     std::optional<PathFrame> accumulation;
     const auto mode = applied_.request.mode;
     std::uint32_t batch{};
@@ -127,7 +159,7 @@ void ViewerSession::schedule_render(Clock::time_point now)
         view.path_sampling.samples = completed + batch;
     }
     rendering_.emplace(
-        FrameRequest{requested_, quality, navigating, applied_.request.extent, view, mode},
+        FrameRequest{scene_, requested_, quality, navigating, applied_.request.extent, view, mode},
         [previous = std::move(previous), accumulation = std::move(accumulation), batch, &scene = scene_->preview.scene,
          lighting = applied_.request.lighting, mode, view](std::stop_token stop) mutable
         {
@@ -188,9 +220,9 @@ const ColorImage *ViewerSession::update(const ViewportInput &input, Clock::time_
     {
         const auto &request = rendering_->request;
         // Raster navigation can present during a drag. A path prefix belongs to one exact camera pose.
-        const bool raster_navigation =
-            request.mode != RenderMode::Path && request.navigation && request.revision >= settings_revision_;
-        if (!rendering_->stop_requested() && (request.revision == requested_ || raster_navigation))
+        const bool interactive_raster = request.mode != RenderMode::Path && request.revision >= settings_revision_ &&
+                                        (request.navigation || request.scene != scene_);
+        if (!rendering_->stop_requested() && (request.revision == requested_ || interactive_raster))
         {
             auto result = rendering_->take();
             // A half-size preview has about a quarter of the native pixel count.
@@ -218,9 +250,9 @@ const ColorImage *ViewerSession::update(const ViewportInput &input, Clock::time_
     schedule_render(now);
     if (selection_ && !report_ && !inspecting_)
     {
-        inspecting_.emplace(pick_revision_, [renderer = frame_->result.renderer, view = frame_->request.view,
+        inspecting_.emplace(pick_revision_, [request = frame_->request, renderer = frame_->result.renderer,
                                              pixel = *selection_](std::stop_token stop)
-                            { return renderer.diagnose(view, pixel, stop); });
+                            { return renderer.diagnose(request.view, pixel, stop); });
     }
     return published;
 }

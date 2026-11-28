@@ -55,11 +55,25 @@ template <class T, class Request = std::uint64_t> class PreviewJob
 // Render and inspection jobs borrow the mesh and texture storage at this stable address.
 struct ViewerScene
 {
-    explicit ViewerScene(const RenderRequest &request) : preview(load_preview(request)), orbit(preview.view.camera)
+    static std::shared_ptr<ViewerScene> load(const RenderRequest &request)
+    {
+        auto scene = load_render_scene(request, true);
+        std::shared_ptr<const GltfScene> source;
+        if (scene.animation_duration())
+        {
+            // Keep the imported subject separate from the floor fitted to each sampled pose.
+            source = std::make_shared<const GltfScene>(scene);
+        }
+        return std::make_shared<ViewerScene>(std::move(source), prepare_preview(std::move(scene), request));
+    }
+
+    ViewerScene(std::shared_ptr<const GltfScene> source, ScenePreview pose)
+        : animation_source(std::move(source)), preview(std::move(pose)), orbit(preview.view.camera)
     {
     }
     ViewerScene(const ViewerScene &) = delete;
     ViewerScene &operator=(const ViewerScene &) = delete;
+    std::shared_ptr<const GltfScene> animation_source;
     ScenePreview preview;
     OrbitCamera orbit;
 
@@ -115,6 +129,15 @@ export class ViewerSession
     {
         return draft_.scene.disabled_light_nodes;
     }
+    [[nodiscard]] std::optional<double> animation_duration() const
+    {
+        return scene_ ? scene_->preview.scene.animation_duration() : std::nullopt;
+    }
+    [[nodiscard]] std::string_view animation_error() const
+    {
+        return scene_ ? std::string_view{scene_->preview.scene.animation_error()} : std::string_view{};
+    }
+    void seek_animation(double seconds);
     void apply_settings();
     void cancel_path_render();
     void resume_path_render()
@@ -176,6 +199,7 @@ export class ViewerSession
     };
     struct FrameRequest
     {
+        std::shared_ptr<const ViewerScene> scene;
         std::uint64_t revision;
         Quality quality;
         bool navigation;
@@ -209,7 +233,7 @@ export class ViewerSession
     };
     SceneConfig draft_;
     AppliedSettings applied_;
-    std::unique_ptr<ViewerScene> scene_;
+    std::shared_ptr<ViewerScene> scene_;
     std::optional<Frame> frame_;
     bool redisplay_{};
     bool path_cancelled_{};
@@ -221,14 +245,14 @@ export class ViewerSession
     Quality gesture_quality_{Quality::Full};
     Clock::duration full_cost_{}, light_center_cost_{};
     // Destroy workers before the scene and published frame.
-    PreviewJob<std::unique_ptr<ViewerScene>> loading_;
+    PreviewJob<std::shared_ptr<ViewerScene>> loading_;
     std::optional<PreviewJob<TimedImage, FrameRequest>> rendering_;
     std::optional<PreviewJob<PixelDiagnostic>> inspecting_;
 };
 
 ViewerSession::ViewerSession(SceneConfig config)
     : draft_(std::move(config)), applied_{draft_},
-      loading_(0, [request = applied_.request](std::stop_token) { return std::make_unique<ViewerScene>(request); })
+      loading_(0, [request = applied_.request](std::stop_token) { return ViewerScene::load(request); })
 {
 }
 
@@ -306,7 +330,7 @@ void ViewerSession::navigate(const ViewportInput &input, Clock::time_point now)
         if (closest != report_->samples.end() && closest->surface)
         {
             const auto &point = closest->surface->hit.surface;
-            const auto &scene = scene_->preview.scene;
+            const auto &scene = frame_->request.scene->preview.scene;
             if (const auto *sphere = std::get_if<SphereCoordinates>(&point.coordinates))
             {
                 camera.focus(scene.spheres()[sphere->index].shape.bounds());

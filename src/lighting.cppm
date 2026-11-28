@@ -70,10 +70,7 @@ class PointLight
                double range = std::numeric_limits<double>::infinity())
         : position_(position), radiance_(light_radiance(color, intensity)), attenuation_(attenuation), range_(range)
     {
-        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
-        {
-            throw std::invalid_argument("light.position must be finite");
-        }
+        set_position(position);
         if (!finite_nonnegative_components(attenuation) || attenuation == Vec3{})
         {
             throw std::invalid_argument(
@@ -85,6 +82,14 @@ class PointLight
         }
     }
 
+    void set_position(Vec3 position)
+    {
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+        {
+            throw std::invalid_argument("light.position must be finite");
+        }
+        position_ = position;
+    }
     [[nodiscard]] Vec3 position() const noexcept
     {
         return position_;

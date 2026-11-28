@@ -109,13 +109,22 @@ export class GltfScene
     bool requires_preview_optics{};
     bool requires_punctual_lights{};
     std::vector<HomogeneousMedium> media{};
+    // Pose snapshots share immutable triangle buffers and texture mip chains.
+    GltfScene(const GltfScene &) = default;
     GltfScene(GltfScene &&) noexcept = default;
     GltfScene &operator=(GltfScene &&) noexcept = default;
     [[nodiscard]] static GltfScene empty_scene();
 
     [[nodiscard]] static std::expected<GltfScene, std::string> load(const std::filesystem::path &path,
                                                                     GltfContent content,
-                                                                    std::optional<AnimationSettings> animation = {});
+                                                                    std::optional<AnimationSettings> animation = {},
+                                                                    bool retain_animation = false);
+    [[nodiscard]] std::optional<double> animation_duration() const;
+    [[nodiscard]] const std::string &animation_error() const
+    {
+        return animation_error_;
+    }
+    [[nodiscard]] GltfScene sampled_pose(double time) const;
     void check_output_path(const std::filesystem::path &path) const;
     [[nodiscard]] SurfaceMaterial surface_material(const Triangle &face, Barycentrics weights,
                                                    WeightGradients gradients = {},
@@ -173,6 +182,9 @@ export class GltfScene
     std::span<const GltfPointLight> point_lights() const && = delete;
 
   private:
+    struct Animation;
+    std::shared_ptr<const Animation> animation_;
+    std::string animation_error_;
     GltfScene() = default;
     void add_mesh(std::vector<Triangle> mesh, GltfMaterial material, std::vector<AffineTransform> transforms);
     void reserve_sphere_instances(std::size_t count);
@@ -182,12 +194,12 @@ export class GltfScene
                                      WeightGradients gradients) const;
     [[nodiscard]] LinearColor sample_base_color(const GltfMaterial &material, const Triangle &face,
                                                 Barycentrics weights, WeightGradients gradients) const;
-    std::vector<std::vector<Triangle>> meshes_;
+    std::vector<std::shared_ptr<const std::vector<Triangle>>> meshes_;
     std::vector<SphereInstance> spheres_;
     std::vector<MeshInstance> instances_;
     std::vector<GltfPointLight> point_lights_;
     std::vector<std::optional<std::size_t>> node_instance_slots_;
-    std::vector<TextureImage> images_;
+    std::vector<std::shared_ptr<const TextureImage>> images_;
     std::vector<MarbleTexture> marble_textures_;
     std::vector<CheckerTexture> checker_textures_;
     std::map<std::filesystem::path, std::size_t> sphere_image_slots_;

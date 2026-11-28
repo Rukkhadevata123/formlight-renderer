@@ -238,10 +238,11 @@ export struct ScenePreview
 
 void add_final_scene_geometry(GltfScene &scene, std::uint64_t scene_seed);
 
-export [[nodiscard]] ScenePreview load_preview(const RenderRequest &request)
+export [[nodiscard]] GltfScene load_render_scene(const RenderRequest &request, bool retain_animation)
 {
-    auto scene = request.asset.empty() ? std::expected<GltfScene, std::string>{GltfScene::empty_scene()}
-                                       : GltfScene::load(request.asset, GltfContent::Materials, request.animation);
+    auto scene = request.asset.empty()
+                     ? std::expected<GltfScene, std::string>{GltfScene::empty_scene()}
+                     : GltfScene::load(request.asset, GltfContent::Materials, request.animation, retain_animation);
     if (!scene)
     {
         throw std::runtime_error(scene.error());
@@ -261,12 +262,17 @@ export [[nodiscard]] ScenePreview load_preview(const RenderRequest &request)
     scene->add_spheres(request.spheres);
     scene->environment = request.environment;
     scene->media = request.media;
-    const auto subject = scene->bounds();
+    return std::move(*scene);
+}
+
+export [[nodiscard]] ScenePreview prepare_preview(GltfScene scene, const RenderRequest &request)
+{
+    const auto subject = scene.bounds();
     auto bounds = subject;
     if (request.ground)
     {
-        add_preview_ground(*scene, subject);
-        bounds = scene->bounds();
+        add_preview_ground(scene, subject);
+        bounds = scene.bounds();
     }
     auto view = request.camera ? clip_to_bounds(*request.camera, bounds)
                                : frame_bounds(bounds, subject, request.extent, request.vertical_fov_radians);
@@ -274,7 +280,12 @@ export [[nodiscard]] ScenePreview load_preview(const RenderRequest &request)
     view.path_sampling = request.path_sampling;
     view.lens = request.lens;
     view.shutter = request.shutter;
-    return {std::move(*scene), view, bounds, subject};
+    return {std::move(scene), view, bounds, subject};
+}
+
+export [[nodiscard]] ScenePreview load_preview(const RenderRequest &request)
+{
+    return prepare_preview(load_render_scene(request, false), request);
 }
 
 export [[nodiscard]] ColorImage render_scene(const RenderRequest &request)

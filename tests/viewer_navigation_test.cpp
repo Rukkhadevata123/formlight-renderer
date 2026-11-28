@@ -47,6 +47,41 @@ void check_image(const ColorImage &actual, const SceneConfig &config)
     }
 }
 
+void check_animation_seek(const std::filesystem::path &asset)
+{
+    SceneConfig config;
+    config.scene = {asset, true};
+    config.render.extent = {81, 61};
+    config.render.mode = RenderMode::Hybrid;
+    config.lighting.emplace().gltf_point_shadows = true;
+    ViewerSession session{config};
+    const auto now = ViewerSession::Clock::now();
+    (void)await_frame(session, now);
+    const auto camera = session.scene_snapshot().camera;
+    if (session.animation_duration() != 2.5 || session.applied_config().scene.animation)
+    {
+        throw std::runtime_error("Opening the animated asset should preserve its rest pose");
+    }
+
+    session.seek_animation(1);
+    (void)session.update({.picked = PixelCoord{40, 30}}, now);
+    for (const double time : {2.5, 0.0, 1.0})
+    {
+        session.seek_animation(time);
+        const auto *settled = &await_frame(session, now);
+        while (session.updating())
+        {
+            settled = &await_frame(session, now);
+        }
+        const auto snapshot = session.scene_snapshot();
+        if (snapshot.camera != camera || !snapshot.scene.animation || snapshot.scene.animation->time != time)
+        {
+            throw std::runtime_error("Seeking must preserve the camera and save the selected time");
+        }
+        check_image(*settled, snapshot);
+    }
+}
+
 void check_frame_replacement(const std::filesystem::path &asset, const std::filesystem::path &external_model)
 {
     SceneConfig config;
@@ -261,12 +296,13 @@ void check_frame_replacement(const std::filesystem::path &asset, const std::file
 int main(int argc, char **argv)
 try
 {
-    if (argc != 3)
+    if (argc != 4)
     {
         return 1;
     }
     check_pan_from_above();
     check_frame_replacement(argv[1], argv[2]);
+    check_animation_seek(argv[3]);
     return 0;
 }
 catch (const std::exception &error)

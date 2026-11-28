@@ -139,7 +139,7 @@ $cli = ".\build\release\formlight-renderer.exe"
 .\build\release\formlight-viewer.exe --scene build/plant.toml
 ```
 
-`time` 的单位是秒，`clip` 是从 0 起的 glTF 动画索引。CLI 时间覆盖 TOML，单独传 `--animation-time` 默认选片段 0。两者均省略时保留模型默认姿态，此姿态可能与第 0 秒的关键帧不同。定格在加载时求值，viewer 的 **Save Scene As** 保留所选片段和时间。
+`time` 的单位是秒，`clip` 是从 0 起的 glTF 动画索引。CLI 时间覆盖 TOML，单独传 `--animation-time` 默认选片段 0。两者均省略时保留模型默认姿态，此姿态可能与第 0 秒的关键帧不同。在 viewer 右侧 **Animation → Time** 拖动即可换帧，也可 Ctrl + 单击滑块输入秒数。若从默认姿态打开，可按 **Sample at 0 s** 查看首帧。拖动保留当前机位，**Save Scene As** 将所选时间和机位写入 TOML，随后可直接用 CLI 重放。
 
 每条轨道在自己的首末关键帧处钳制。`LINEAR` 对平移和缩放做线性插值，对旋转四元数沿短弧做球面插值。`STEP` 在到达下一个关键帧前保持前值。选中含 `CUBICSPLINE` 的片段会报告暂未支持。局部姿态求出后继续按父子层级合成世界变换，共享网格仍保留同一份顶点数据。[动画采样](../src/io/gltf/animation.cppm) · [节点与实例回归](../tests/gltf/nested_instances_test.cpp) · [glTF 动画规范](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#animations)
 
@@ -215,6 +215,8 @@ shadows = false
 ```powershell
 .\build\release\formlight-renderer.exe --scene build/plant.toml --animation-time 2 --pixel 261 212
 ```
+
+在同一个 viewer 窗口拖动时间，两盏灯和虫体一起移动。固定上述机位和曝光，(261, 212) 在 0、1、2 秒的 RGB8 依次为 (84, 90, 61)、(119, 118, 66)、(181, 40, 5)。倒拖到 1 秒、0 秒均重现原帧。三帧以及滑块取到的 3.225 秒帧，各自与 CLI 定格、独立插值后烘焙的静态 GLB 在全部 640×480 个像素上一致。
 
 该探针主要由节点 3 照亮。在同一帧禁用节点 3，像素 R 从 0.857344 降到 0.012348。关闭漫透射的整帧也与移除该扩展的 GLB 逐像素一致。[材质公式](rendering.md#薄叶片的漫透射)
 

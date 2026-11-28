@@ -7,20 +7,18 @@ export module formlight.gltf_animation;
 
 import std;
 import formlight.gltf_resources;
-import formlight.scene_config;
 
 namespace formlight::gltf_detail
 {
 namespace
 {
-struct KeyInterval
-{
-    std::size_t first, second;
-    fastgltf::num fraction;
-};
+using Vec = fastgltf::math::nvec3;
+using Quat = fastgltf::math::nquat;
+using Matrix = fastgltf::math::nmat4x4;
+using PathKind = fastgltf::AnimationPath;
+using Interpolation = fastgltf::AnimationInterpolation;
 
-KeyInterval key_interval(const fastgltf::Asset &asset, const fastgltf::Accessor &input,
-                         fastgltf::AnimationInterpolation interpolation, double time)
+std::vector<float> read_times(const fastgltf::Asset &asset, const fastgltf::Accessor &input)
 {
     if (input.count == 0 || input.type != fastgltf::AccessorType::Scalar ||
         input.componentType != fastgltf::ComponentType::Float)
@@ -39,95 +37,155 @@ KeyInterval key_interval(const fastgltf::Asset &asset, const fastgltf::Accessor 
             }
             keys.push_back(key);
         });
-    const auto next = std::ranges::upper_bound(keys, time);
-    if (next == keys.begin())
-    {
-        return {0, 0, 0};
-    }
-    const auto first = static_cast<std::size_t>(next - keys.begin() - 1);
-    if (next == keys.end() || time == keys[first] || interpolation == fastgltf::AnimationInterpolation::Step)
-    {
-        return {first, first, 0};
-    }
-    return {first, first + 1, static_cast<fastgltf::num>((time - keys[first]) / (*next - keys[first]))};
+    return keys;
 }
 
-fastgltf::math::nquat rotation_key(const fastgltf::Asset &asset, const fastgltf::Accessor &output, std::size_t key)
-{
-    const auto q = fastgltf::getAccessorElement<fastgltf::math::nquat>(asset, output, key);
-    const auto square_length = dot(q, q);
-    if (!(square_length > 0 && std::isfinite(square_length)))
-    {
-        throw std::runtime_error("Animation rotation must be a finite, nonzero quaternion");
-    }
-    return q / std::sqrt(square_length);
-}
-
-bool rotation_format(const fastgltf::Accessor &output)
+using Values = std::variant<std::vector<Vec>, std::vector<Quat>>;
+Values read_values(const fastgltf::Asset &asset, const fastgltf::Accessor &output, PathKind path)
 {
     using enum fastgltf::ComponentType;
-    const auto type = output.componentType;
-    const bool packed = type == Byte || type == UnsignedByte || type == Short || type == UnsignedShort;
-    return output.type == fastgltf::AccessorType::Vec4 && (type == Float || (output.normalized && packed));
+    if (path == PathKind::Rotation)
+    {
+        const auto type = output.componentType;
+        const bool packed = type == Byte || type == UnsignedByte || type == Short || type == UnsignedShort;
+        if (output.type != fastgltf::AccessorType::Vec4 || !(type == Float || (output.normalized && packed)))
+        {
+            throw std::runtime_error("Animation rotation requires float or normalized integer VEC4 quaternions");
+        }
+        std::vector<Quat> keys;
+        keys.reserve(output.count);
+        fastgltf::iterateAccessor<Quat>(asset, output,
+                                        [&](Quat q)
+                                        {
+                                            const auto length2 = dot(q, q);
+                                            if (!(length2 > 0 && std::isfinite(length2)))
+                                            {
+                                                throw std::runtime_error(
+                                                    "Animation rotation must be a finite, nonzero quaternion");
+                                            }
+                                            keys.push_back(q / std::sqrt(length2));
+                                        });
+        return keys;
+    }
+    if (output.type != fastgltf::AccessorType::Vec3 || output.componentType != Float)
+    {
+        throw std::runtime_error("Animation translation and scale require float VEC3 values");
+    }
+    std::vector<Vec> keys;
+    keys.reserve(output.count);
+    fastgltf::iterateAccessor<Vec>(asset, output,
+                                   [&](Vec v)
+                                   {
+                                       if (!std::isfinite(v[0]) || !std::isfinite(v[1]) || !std::isfinite(v[2]))
+                                       {
+                                           throw std::runtime_error("Animation translation and scale must be finite");
+                                       }
+                                       keys.push_back(v);
+                                   });
+    return keys;
 }
+
+struct Track
+{
+    std::size_t node;
+    PathKind path;
+    Interpolation interpolation;
+    std::vector<float> times;
+    Values values;
+
+    void apply(fastgltf::TRS &trs, double time) const
+    {
+        const auto next = std::ranges::upper_bound(times, time);
+        const auto first = next == times.begin() ? 0u : static_cast<std::size_t>(next - times.begin() - 1);
+        const bool blend = interpolation == Interpolation::Linear && next != times.begin() && next != times.end() &&
+                           time != times[first];
+        const auto second = blend ? first + 1 : first;
+        const auto t = blend ? static_cast<fastgltf::num>((time - times[first]) / (*next - times[first])) : 0;
+        if (const auto *rotations = std::get_if<std::vector<Quat>>(&values))
+        {
+            trs.rotation = blend ? slerp((*rotations)[first], (*rotations)[second], t) : (*rotations)[first];
+            return;
+        }
+        const auto &keys = std::get<std::vector<Vec>>(values);
+        auto &v = path == PathKind::Translation ? trs.translation : trs.scale;
+        for (std::size_t i = 0; i < v.size(); ++i)
+        {
+            v[i] = std::lerp(keys[first][i], keys[second][i], t);
+        }
+    }
+};
 } // namespace
 
-// Apply a clip to local TRS before the normal scene traversal composes parent and child transforms.
-export void sample_node_animation(ModelResources &resources, AnimationSettings pose)
+// Own the selected clip independently of the parser, external buffers and image data.
+export class NodeAnimation
 {
-    auto &asset = resources.asset;
-    if (!std::isfinite(pose.time) || pose.time < 0 || pose.clip >= asset.animations.size())
+  public:
+    NodeAnimation(ModelResources &resources, std::size_t clip_index)
     {
-        throw std::runtime_error(std::format("Cannot sample animation clip {} at {} s (asset contains {} clips)",
-                                             pose.clip, pose.time, asset.animations.size()));
-    }
-    const auto &clip = asset.animations[pose.clip];
-    for (const auto &channel : clip.channels)
-    {
-        if (!channel.nodeIndex)
+        const auto &asset = resources.asset;
+        if (clip_index >= asset.animations.size())
         {
-            continue; // Core glTF ignores channels without a target node.
+            throw std::runtime_error(std::format("Cannot sample animation clip {} (asset contains {} clips)",
+                                                 clip_index, asset.animations.size()));
         }
-        auto *trs = std::get_if<fastgltf::TRS>(&asset.nodes.at(*channel.nodeIndex).transform);
-        if (!trs || channel.path == fastgltf::AnimationPath::Weights)
+        for (const auto &node : asset.nodes)
         {
-            throw std::runtime_error("Node animation requires a TRS target; morph weights are unsupported");
+            rest_.push_back(node.transform);
         }
-        const auto &sampler = clip.samplers.at(channel.samplerIndex);
-        if (sampler.interpolation == fastgltf::AnimationInterpolation::CubicSpline)
+        const auto &clip = asset.animations[clip_index];
+        for (const auto &channel : clip.channels)
         {
-            throw std::runtime_error("CUBICSPLINE node animation is not supported");
-        }
-        const auto &input = resources.dense_accessor(sampler.inputAccessor);
-        const auto &output = resources.dense_accessor(sampler.outputAccessor);
-        const auto [first, second, t] = key_interval(asset, input, sampler.interpolation, pose.time);
-        if (channel.path == fastgltf::AnimationPath::Rotation)
-        {
-            if (!rotation_format(output))
+            if (!channel.nodeIndex)
             {
-                throw std::runtime_error("Animation rotation requires float or normalized integer VEC4 quaternions");
+                continue;
             }
-            const auto a = rotation_key(asset, output, first);
-            trs->rotation = first == second ? a : slerp(a, rotation_key(asset, output, second), t);
-        }
-        else
-        {
-            if (output.type != fastgltf::AccessorType::Vec3 || output.componentType != fastgltf::ComponentType::Float)
+            if (!std::holds_alternative<fastgltf::TRS>(rest_.at(*channel.nodeIndex)) ||
+                channel.path == PathKind::Weights)
             {
-                throw std::runtime_error("Animation translation and scale require float VEC3 values");
+                throw std::runtime_error("Node animation requires a TRS target; morph weights are unsupported");
             }
-            const auto a = fastgltf::getAccessorElement<fastgltf::math::nvec3>(asset, output, first);
-            const auto b = fastgltf::getAccessorElement<fastgltf::math::nvec3>(asset, output, second);
-            auto &value = channel.path == fastgltf::AnimationPath::Translation ? trs->translation : trs->scale;
-            for (std::size_t i = 0; i < value.size(); ++i)
+            const auto &sampler = clip.samplers.at(channel.samplerIndex);
+            if (sampler.interpolation == Interpolation::CubicSpline)
             {
-                if (!std::isfinite(a[i]) || !std::isfinite(b[i]))
-                {
-                    throw std::runtime_error("Animation translation and scale must be finite");
-                }
-                value[i] = std::lerp(a[i], b[i], t);
+                throw std::runtime_error("CUBICSPLINE node animation is not supported");
             }
+            auto times = read_times(asset, resources.dense_accessor(sampler.inputAccessor));
+            const auto &output = resources.dense_accessor(sampler.outputAccessor);
+            if (times.size() != output.count)
+            {
+                throw std::runtime_error("Animation key counts differ");
+            }
+            duration = std::max(duration, static_cast<double>(times.back()));
+            tracks_.push_back({*channel.nodeIndex, channel.path, sampler.interpolation, std::move(times),
+                               read_values(asset, output, channel.path)});
         }
     }
-}
+
+    [[nodiscard]] std::vector<Matrix> local_matrices(double time) const
+    {
+        if (!(std::isfinite(time) && time >= 0))
+        {
+            throw std::invalid_argument("Animation time must be finite and nonnegative");
+        }
+        auto locals = rest_;
+        for (const auto &track : tracks_)
+        {
+            track.apply(std::get<fastgltf::TRS>(locals[track.node]), time);
+        }
+        std::vector<Matrix> matrices;
+        matrices.reserve(locals.size());
+        fastgltf::Node node;
+        for (const auto &local : locals)
+        {
+            node.transform = local;
+            matrices.push_back(fastgltf::getLocalTransformMatrix(node));
+        }
+        return matrices;
+    }
+    double duration{};
+
+  private:
+    std::vector<decltype(fastgltf::Node::transform)> rest_;
+    std::vector<Track> tracks_;
+};
 } // namespace formlight::gltf_detail

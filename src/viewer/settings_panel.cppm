@@ -221,6 +221,31 @@ export class SettingsPanel
     void draw(ViewerDocument &document, std::int64_t max_texture_size)
     {
         auto &session = document.session();
+        if (const auto duration = session.animation_duration())
+        {
+            ImGui::SeparatorText("Animation");
+            const auto pose = session.applied_config().scene.animation;
+            double time = pose ? std::min(pose->time, *duration) : 0.0;
+            constexpr double start = 0;
+            const bool scrubbed = ImGui::SliderScalar("Time", ImGuiDataType_Double, &time, &start, &*duration, "%.3f s",
+                                                      ImGuiSliderFlags_AlwaysClamp);
+            if (scrubbed || (!pose && ImGui::Button("Sample at 0 s")))
+            {
+                try
+                {
+                    session.seek_animation(time);
+                    error_.clear();
+                }
+                catch (const std::exception &error)
+                {
+                    error_ = error.what();
+                }
+            }
+        }
+        else if (!session.animation_error().empty())
+        {
+            ImGui::TextWrapped("Animation unavailable: %s", session.animation_error().data());
+        }
         const auto edit = [&](auto &value) { return edit_value(value, invalid_); };
         ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInput, true);
         const bool render_changed = edit_group("Render", session.render_settings(), edit);
