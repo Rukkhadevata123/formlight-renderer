@@ -6,6 +6,7 @@ export import formlight.sphere;
 export import formlight.texture;
 export import formlight.material;
 import formlight.specular;
+import formlight.lighting;
 import formlight.perlin;
 import formlight.scene_config;
 
@@ -91,12 +92,20 @@ export struct GltfMaterial
     }
 };
 
+export struct GltfPointLight
+{
+    std::uint32_t node;
+    std::string name;
+    PointLight light;
+};
+
 // Instances borrow the local mesh storage owned by this scene.
 export class GltfScene
 {
   public:
     Vec3 environment{}; // Constant incident radiance for path rays that leave the scene.
     bool requires_preview_optics{};
+    bool requires_punctual_lights{};
     std::vector<HomogeneousMedium> media{};
     GltfScene(GltfScene &&) noexcept = default;
     GltfScene &operator=(GltfScene &&) noexcept = default;
@@ -154,6 +163,11 @@ export class GltfScene
         return instances_;
     }
     std::span<const MeshInstance> instances() const && = delete;
+    [[nodiscard]] std::span<const GltfPointLight> point_lights() const & noexcept
+    {
+        return point_lights_;
+    }
+    std::span<const GltfPointLight> point_lights() const && = delete;
 
   private:
     GltfScene() = default;
@@ -168,6 +182,7 @@ export class GltfScene
     std::vector<std::vector<Triangle>> meshes_;
     std::vector<SphereInstance> spheres_;
     std::vector<MeshInstance> instances_;
+    std::vector<GltfPointLight> point_lights_;
     std::vector<std::optional<std::size_t>> node_instance_slots_;
     std::vector<TextureImage> images_;
     std::vector<MarbleTexture> marble_textures_;

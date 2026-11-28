@@ -116,7 +116,7 @@ $cli = ".\build\release\formlight-renderer.exe"
 
 ![固定机位下第一只萤火虫在 0 到 1 秒间飞过叶片](images/firefly-node-animation.gif)
 
-上图取 Diffuse Transmission Plant 的第 0 个动画片段，每隔 0.05 秒用 CLI 渲染一帧，再放慢回放。虫身沿位移轨道飞行，四片翅膀各自在父节点下旋转。两盏随动点灯此时尚未参与照明。模型与动画署名见[展示图素材](../assets/README.md#gallery-image-credits)。
+上图取 Diffuse Transmission Plant 的第 0 个动画片段，每隔 0.05 秒用 CLI 渲染一帧，再放慢回放。虫身沿位移轨道飞行，四片翅膀各自在父节点下旋转。这次定格只观察几何变换。要复现图中的照明，在保存的 `[scene]` 中加上 `disabled_light_nodes = [3, 14]`，关闭两盏随动点灯。模型与动画署名见[展示图素材](../assets/README.md#gallery-image-credits)。
 
 可用通用预览打开该 GLB，另存为 `build/plant.toml`。复现动图机位时，将画幅设为 640×480、`ssaa = 1`，用下面的相机替换保存的 `[camera]`，并加入动画片段与时间。
 
@@ -143,6 +143,61 @@ $cli = ".\build\release\formlight-renderer.exe"
 
 每条轨道在自己的首末关键帧处钳制。`LINEAR` 对平移和缩放做线性插值，对旋转四元数沿短弧做球面插值。`STEP` 在到达下一个关键帧前保持前值。选中含 `CUBICSPLINE` 的片段会报告暂未支持。局部姿态求出后继续按父子层级合成世界变换，共享网格仍保留同一份顶点数据。[动画采样](../src/io/gltf/animation.cppm) · [节点与实例回归](../tests/gltf/nested_instances_test.cpp) · [glTF 动画规范](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#animations)
 
+### 萤火虫随动点灯
+
+![同一动画的前两秒，左侧关闭模型点灯，右侧开启两盏萤火虫点灯](images/firefly-point-lights.gif)
+
+留意上方叶片的亮斑和盆内的碎石。两盏灯颜色相同，各为 0.05 cd，位置分别取自 glTF 节点 3 和 14 在采样时刻的世界坐标。两栏共用相机、补光和曝光，均由离线定格拼接。当前亮斑来自叶面直接光，叶背的漫透射另行验收。
+
+把以下 TOML 保存到原始 GLB 旁即可重拍。Viewer 的 **Lighting** 面板按节点列出两盏灯，勾选后按 **Apply**。**Save Scene As** 会保存禁用的节点号，重新打开其他模型时会清除这些与旧资产绑定的选择。在光栅和混合模式下，CLI 的 `--render MODEL` 自动使用模型点灯。TOML 使用 `[lighting]` 就会把它们与场景灯相加，省略整个灯光段可查看底色。
+
+```toml
+[scene]
+asset = "DiffuseTransmissionPlant.glb"
+disabled_light_nodes = []  # [3, 14] disables both fireflies
+
+[scene.animation]
+time = 1.0
+
+[camera]
+auto_frame = false
+position = [0.68, 0.62, 0.38]
+target = [0.07, 0.52, -0.012]
+vertical_fov_degrees = 34
+
+[render]
+mode = "raster"
+width = 640
+height = 480
+ssaa = 1
+
+[display]
+tone_mapping = "reinhard"
+
+[lighting]
+ambient = [0.025, 0.032, 0.04]
+
+[[lighting.lights]]
+type = "directional"
+toward_light = [-1, 2, 1]
+color = [0.6, 0.75, 1]
+intensity = 0.24
+shadows = false
+```
+
+用 `--scene` 载入该 TOML，附加 `--pixel 333 94` 可重放叶片实例 1 的三角形 9451。下表记录 1 秒时的线性颜色。基线包含环境光和方向补光。只开一盏灯时，最终颜色减去基线即为该灯的贡献。
+
+| 点灯 | 线性 R | 线性 G | 线性 B |
+| --- | ---: | ---: | ---: |
+| 全关 | 0.003265 | 0.006749 | 0.005756 |
+| 只开节点 3 | 0.052712 | 0.105759 | 0.039251 |
+| 只开节点 14 | 0.047171 | 0.076019 | 0.033991 |
+| 两灯全开 | 0.096618 | 0.175030 | 0.067486 |
+
+同一机位的 (354, 187) 适合检查阴影。1 秒时开启混合模式的点灯阴影，节点 3 到叶片三角形 7410 的光路被同一实例的三角形 7421 挡住，该灯的直接贡献降为零。
+
+节点灯使用 `KHR_lights_punctual` 点光源的线性颜色和平方反比衰减。距离为 $d$、指定作用范围为 $R$ 时，再乘以 $\max(1-(d/R)^4,0)$。省略范围时使用纯平方反比。节点缩放只影响位置变换，强度和作用范围沿用资产值。默认关闭模型点灯的投影，在 `hybrid` 下可打开 **glTF point shadows**（TOML 为 `lighting.gltf_point_shadows = true`）检查遮挡。目前导入的是点光源，扩展中的方向灯和聚光灯待实现。[点光照明](../src/lighting.cppm) · [Khronos 规范](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_lights_punctual)
+
 ## 6. glTF 模型展示与透射验收
 
 ### 六模型同机位验收
@@ -156,6 +211,8 @@ $cli = ".\build\release\formlight-renderer.exe"
 | **其余四个模型**（Plant / Rusty Car / CCity / Damaged Helmet） | 每张 `0` | 逐像素完全复现（植物叶背漫透射与萤火虫动画留待下一阶段） |
 
 ![同机位裁切，上排为概念车车窗，下排为棋兵，左列为接入透射前，右列为本次验收](images/gltf-glass-comparison.png)
+
+用当前版本复现这组基线中的植物时，在 `[scene]` 中设置 `disabled_light_nodes = [3, 14]`，即可保留拍摄六图时的通用预览灯光。
 
 重放方法：用 Viewer 打开 `model-preview.toml`，经 **Open Model** 加载对应 GLB 并用 **Save Scene As** 保存为 `build/car.toml` 或 `build/chess.toml`，随后用 CLI 检查（CLI 输出线性 RGB，上表为 PNG 的 RGB8）。[模型来源与许可](../assets/README.md#gallery-image-credits)
 

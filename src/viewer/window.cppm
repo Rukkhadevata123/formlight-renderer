@@ -132,8 +132,13 @@ void show_sample(const SampleDiagnostic &report)
     }
     for (const auto &light : report.lights)
     {
-        ImGui::Text("Light %zu direct RGB   %.3g  %.3g  %.3g", light.scene_index, light.direct.x, light.direct.y,
+        ImGui::Text("%s direct RGB   %.3g  %.3g  %.3g", light.label().c_str(), light.direct.x, light.direct.y,
                     light.direct.z);
+        if (light.origin == LightOrigin::GltfNode && !light.samples.empty() && light.samples.front().position)
+        {
+            const auto p = *light.samples.front().position;
+            ImGui::Text("World position   %.5g  %.5g  %.5g", p.x, p.y, p.z);
+        }
         if (light.samples.size() == 1 && light.samples.front().shadow.state == ShadowState::PartiallyVisible)
         {
             const auto through = light.samples.front().shadow.transmittance;

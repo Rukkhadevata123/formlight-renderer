@@ -72,7 +72,7 @@ void check_picks(const GltfScene &scene)
 }
 void check_pose(const std::filesystem::path &asset, double time, Vec3 origin, Vec3 x_axis)
 {
-    const auto scene = GltfScene::load(asset, GltfContent::Geometry, AnimationSettings{.time = time});
+    const auto scene = GltfScene::load(asset, GltfContent::Materials, AnimationSettings{.time = time});
     if (!scene)
     {
         throw std::runtime_error(scene.error());
@@ -84,6 +84,29 @@ void check_pose(const std::filesystem::path &asset, double time, Vec3 origin, Ve
         instance.triangles.data() != scene->instance(InstanceId{3}).triangles.data())
     {
         throw std::runtime_error(std::format("Unexpected animated parent/child transform or mesh copy at {} s", time));
+    }
+    const auto lights = scene->point_lights();
+    if (lights.size() != 2 || lights[0].node != 0 || lights[1].node != 1 ||
+        lights[0].light.position() != origin - Vec3{2, 0, 0} || lights[1].light.position() != origin)
+    {
+        throw std::runtime_error("Instanced point lights must follow their own animated nodes");
+    }
+    // At 2 m with a 4 m range the weight is 8 / 2^2 * (1 - (2/4)^4), even when the node has a scaled axis.
+    const auto &point = lights[1].light;
+    if (point.incident(origin + Vec3{2, 0, 0}).weight != Vec3{0.46875, 0.9375, 1.875} ||
+        point.incident(origin + Vec3{4, 0, 0}).weight != Vec3{})
+    {
+        throw std::runtime_error("Point light intensity or range disagrees with world-space attenuation");
+    }
+    PreviewLighting lighting{DirectionalLighting{}};
+    lighting.disabled_light_nodes = {0};
+    const PinholeCamera camera{{origin + Vec3{0, 0, 3}, origin, {0, 1, 0}, std::numbers::pi / 3}, {9, 9}};
+    const auto report = PreviewRenderer{*scene, lighting}.diagnose(clip_to_bounds(camera, scene->bounds()), {4, 4});
+    const auto &records = report.samples.at(0).lights;
+    if (records.size() != 2 || records[0].origin != LightOrigin::Scene || records[1].origin != LightOrigin::GltfNode ||
+        records[1].scene_index != 1 || records[1].samples.at(0).position != origin)
+    {
+        throw std::runtime_error("Disabling the parent light must retain the TOML light and animated child light");
     }
 }
 } // namespace

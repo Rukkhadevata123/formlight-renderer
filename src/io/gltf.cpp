@@ -32,6 +32,24 @@ AffineTransform instance_transform(const fastgltf::math::nmat4x4 &world)
     return {Basis3{column(0), column(1), column(2)}, column(3)};
 }
 
+GltfPointLight read_point_light(const fastgltf::Light &light, std::size_t node_index, const fastgltf::Node &node,
+                                const fastgltf::math::nmat4x4 &world)
+{
+    if (!std::in_range<std::uint32_t>(node_index))
+    {
+        throw std::runtime_error("Point light node index is not representable");
+    }
+    const auto &p = world[3];
+    const auto &color = light.color;
+    if (std::max({color[0], color[1], color[2]}) > 1)
+    {
+        throw std::runtime_error(std::format("glTF point light at node {}: color must be in [0, 1]", node_index));
+    }
+    const double range = light.range ? static_cast<double>(*light.range) : std::numeric_limits<double>::infinity();
+    return {static_cast<std::uint32_t>(node_index), node.name.empty() ? light.name : node.name,
+            PointLight{{p[0], p[1], p[2]}, {color[0], color[1], color[2]}, light.intensity, {0, 0, 1}, range}};
+}
+
 ColorImage decode_external_image(const Path &path, std::span<const std::byte> bytes, RgbEncoding encoding)
 {
     try
@@ -263,10 +281,10 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
         {
             throw std::runtime_error("Could not open or read glTF model");
         }
-        fastgltf::Parser parser{fastgltf::Extensions::KHR_materials_emissive_strength |
-                                fastgltf::Extensions::KHR_materials_transmission |
-                                fastgltf::Extensions::KHR_materials_volume | fastgltf::Extensions::KHR_materials_ior |
-                                fastgltf::Extensions::KHR_texture_transform};
+        fastgltf::Parser parser{
+            fastgltf::Extensions::KHR_materials_emissive_strength | fastgltf::Extensions::KHR_materials_transmission |
+            fastgltf::Extensions::KHR_materials_volume | fastgltf::Extensions::KHR_materials_ior |
+            fastgltf::Extensions::KHR_texture_transform | fastgltf::Extensions::KHR_lights_punctual};
         const auto model = std::filesystem::absolute(path);
         auto parsed = parser.loadGltf(file.get(), model.parent_path(), fastgltf::Options::GenerateMeshIndices);
         check(parsed.error());
@@ -291,6 +309,8 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
             pending.push_back({root, fastgltf::math::nmat4x4{}});
         }
         GltfScene result;
+        result.requires_punctual_lights =
+            std::ranges::contains(asset.extensionsRequired, fastgltf::extensions::KHR_lights_punctual);
         result.requires_preview_optics =
             std::ranges::any_of(asset.extensionsRequired,
                                 [](const auto &name)
@@ -334,6 +354,19 @@ std::expected<GltfScene, std::string> GltfScene::load(const std::filesystem::pat
             }
             visited[index] = true;
             const auto world = fastgltf::getTransformMatrix(node, parent);
+            if (content == GltfContent::Materials && node.lightIndex)
+            {
+                const auto &light = asset.lights.at(*node.lightIndex);
+                if (light.type == fastgltf::LightType::Point)
+                {
+                    result.point_lights_.push_back(read_point_light(light, index, node, world));
+                }
+                else if (result.requires_punctual_lights)
+                {
+                    throw std::runtime_error(
+                        std::format("Required KHR_lights_punctual at node {}: only point lights are supported", index));
+                }
+            }
             if (node.meshIndex)
             {
                 if (node.skinIndex || !std::in_range<std::uint32_t>(index))

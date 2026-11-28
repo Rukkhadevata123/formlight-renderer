@@ -68,6 +68,12 @@ export enum class LightKind
     Rectangle
 };
 
+export enum class LightOrigin
+{
+    Scene,
+    GltfNode
+};
+
 export struct DiagnosticLight
 {
     std::size_t scene_index{};
@@ -75,6 +81,12 @@ export struct DiagnosticLight
     std::uint64_t sampling_seed{};
     std::vector<LightSample> samples{};
     Vec3 direct{}; // Mean visible direct light on the selected surface, before opacity.
+    LightOrigin origin{LightOrigin::Scene};
+
+    [[nodiscard]] std::string label() const
+    {
+        return std::format("{} {}", origin == LightOrigin::GltfNode ? "glTF light node" : "Light", scene_index);
+    }
 };
 
 export [[nodiscard]] LightSample evaluate_light_sample(const MetallicRoughnessBrdf &brdf, IncidentLight incident,

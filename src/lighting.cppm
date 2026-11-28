@@ -66,8 +66,9 @@ class PointLight
 {
   public:
     static constexpr Vec3 default_attenuation{1, 0.09, 0.032};
-    PointLight(Vec3 position, Vec3 color, double intensity, Vec3 attenuation = default_attenuation)
-        : position_(position), radiance_(light_radiance(color, intensity)), attenuation_(attenuation)
+    PointLight(Vec3 position, Vec3 color, double intensity, Vec3 attenuation = default_attenuation,
+               double range = std::numeric_limits<double>::infinity())
+        : position_(position), radiance_(light_radiance(color, intensity)), attenuation_(attenuation), range_(range)
     {
         if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
         {
@@ -77,6 +78,10 @@ class PointLight
         {
             throw std::invalid_argument(
                 "light.attenuation requires finite, nonnegative coefficients with at least one positive value");
+        }
+        if (!(range > 0))
+        {
+            throw std::invalid_argument("light.range must be positive");
         }
     }
 
@@ -88,13 +93,14 @@ class PointLight
 
   private:
     Vec3 position_, radiance_, attenuation_;
+    double range_;
 };
 
 IncidentLight PointLight::incident(Vec3 receiver) const noexcept
 {
     const Vec3 delta = position_ - receiver;
     const double distance = std::hypot(delta.x, delta.y, delta.z);
-    if (distance == 0 || !std::isfinite(distance))
+    if (distance == 0 || distance >= range_ || !std::isfinite(distance))
     {
         return {};
     }
@@ -104,7 +110,14 @@ IncidentLight PointLight::incident(Vec3 receiver) const noexcept
     {
         return {};
     }
-    return {delta / distance, radiance_ / denominator};
+    double window = 1;
+    if (std::isfinite(range_))
+    {
+        const double ratio = distance / range_;
+        const double squared = ratio * ratio;
+        window -= squared * squared;
+    }
+    return {delta / distance, radiance_ * window / denominator};
 }
 
 // One-sided white Lambertian emitter. The two full edge vectors determine size and emitting side.

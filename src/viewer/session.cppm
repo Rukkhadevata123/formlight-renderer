@@ -107,6 +107,14 @@ export class ViewerSession
     {
         return draft_.lighting;
     }
+    [[nodiscard]] std::span<const GltfPointLight> point_lights() const &
+    {
+        return scene_ ? scene_->preview.scene.point_lights() : std::span<const GltfPointLight>{};
+    }
+    [[nodiscard]] std::vector<std::uint32_t> &disabled_light_nodes()
+    {
+        return draft_.scene.disabled_light_nodes;
+    }
     void apply_settings();
     void cancel_path_render();
     void resume_path_render()

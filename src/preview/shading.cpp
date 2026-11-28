@@ -50,6 +50,14 @@ void PreviewRenderer::set_lighting(std::optional<PreviewLighting> lighting)
     std::vector<std::shared_ptr<const DirectionalShadowMap>> maps;
     if (lighting)
     {
+        for (const auto &point : scene_.point_lights())
+        {
+            if (!std::ranges::contains(lighting->disabled_light_nodes, point.node))
+            {
+                lighting->direct.push_back(
+                    {point.node, PointLighting{point.light, lighting->gltf_point_shadows}, LightOrigin::GltfNode});
+            }
+        }
         // Optical casters evaluate their own alpha coverage when walking shadow hits.
         const auto shadow_filter = shadow_transmission_ ? SurfaceFilter{} : solid_filter_;
         maps.resize(lighting->direct.size());
@@ -180,6 +188,7 @@ LinearColor PreviewRenderer::shade(const RasterHit &hit, PixelCoord pixel, const
         if (light_record)
         {
             light_record->scene_index = lighting_->direct[i].scene_index;
+            light_record->origin = lighting_->direct[i].origin;
             light_record->direct = contribution;
         }
     }

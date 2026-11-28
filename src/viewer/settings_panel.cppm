@@ -7,6 +7,7 @@ export module formlight.viewer.settings_panel;
 import std;
 import formlight.scene_config;
 import formlight.viewer.document;
+import formlight.viewer.session;
 
 namespace formlight
 {
@@ -134,22 +135,54 @@ bool edit_group(const char *name, ConfigGroup auto &group, auto edit)
     ImGui::EndTable();
     return changed;
 }
-bool edit_lighting(std::optional<LightingSettings> &lighting, auto edit)
+bool edit_lighting(ViewerSession &session, auto edit)
 {
     ImGui::SeparatorText("Lighting");
+    auto &lighting = session.light_settings();
     if (!lighting)
     {
         if (!ImGui::Button("Add scene lighting"))
         {
             return false;
         }
-        lighting.emplace().lights.emplace_back();
+        auto &added = lighting.emplace();
+        if (session.point_lights().empty() || session.render_settings().mode == RenderMode::Path)
+        {
+            added.lights.emplace_back();
+        }
         return true;
     }
     ImGui::PushID("ambient");
     ImGui::TextUnformatted("Ambient RGB");
     bool changed = edit(lighting->ambient);
     ImGui::PopID();
+    const auto points = session.point_lights();
+    if (!points.empty() && session.render_settings().mode != RenderMode::Path)
+    {
+        auto &disabled = session.disabled_light_nodes();
+        for (const auto &point : points)
+        {
+            bool enabled = !std::ranges::contains(disabled, point.node);
+            const auto label = std::format("glTF point {}  {}", point.node, point.name);
+            if (ImGui::Checkbox(label.c_str(), &enabled))
+            {
+                if (enabled)
+                {
+                    std::erase(disabled, point.node);
+                }
+                else
+                {
+                    disabled.push_back(point.node);
+                }
+                changed = true;
+            }
+        }
+        if (session.render_settings().mode == RenderMode::Hybrid &&
+            ImGui::Checkbox("glTF point shadows", &lighting->gltf_point_shadows))
+        {
+            changed = true;
+        }
+    }
     auto &lights = lighting->lights;
     for (auto light = lights.begin(); light != lights.end(); ++light)
     {
@@ -197,7 +230,7 @@ export class SettingsPanel
         const bool show_shutter =
             session.render_settings().mode == RenderMode::Path || session.shutter_settings().close != 0;
         const bool shutter_changed = show_shutter && edit_group("Shutter", session.shutter_settings(), edit);
-        const bool light_changed = edit_lighting(session.light_settings(), edit);
+        const bool light_changed = edit_lighting(session, edit);
         ImGui::PopItemFlag();
         if (render_changed || lens_changed || shutter_changed || light_changed)
         {

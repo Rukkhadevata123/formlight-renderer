@@ -62,20 +62,26 @@ auto main(int argc, char **argv) -> int
                 config.scene.asset = std::filesystem::absolute(input);
             }
             const auto action = apply_render_options(config, {argv + 3, static_cast<std::size_t>(argc - 3)});
-            const auto request = prepare_render(config);
-            if (const auto *pixel = std::get_if<PixelCoord>(&action))
-            {
-                print_pixel_report(diagnose_pixel(request, *pixel));
-                return 0;
-            }
-            const auto &[output, batch_size] = std::get<ImageOutput>(action);
-            if (command != "--preset" && std::filesystem::exists(output) && std::filesystem::equivalent(input, output))
+            auto request = prepare_render(config);
+            if (const auto *image = std::get_if<ImageOutput>(&action); image && command != "--preset" &&
+                                                                       std::filesystem::exists(image->path) &&
+                                                                       std::filesystem::equivalent(input, image->path))
             {
                 throw std::invalid_argument("Output image would overwrite the input model or scene");
             }
             const auto preview = load_preview(request);
+            if (command == "--render" && !preview.scene.point_lights().empty())
+            {
+                request.lighting.emplace();
+            }
+            const PreviewRenderer renderer{preview.scene, std::move(request.lighting), request.mode};
+            if (const auto *pixel = std::get_if<PixelCoord>(&action))
+            {
+                print_pixel_report(renderer.diagnose(preview.view, *pixel));
+                return 0;
+            }
+            const auto &[output, batch_size] = std::get<ImageOutput>(action);
             preview.scene.check_output_path(output);
-            const PreviewRenderer renderer{preview.scene, request.lighting, request.mode};
             const auto image = renderer.render(preview.view, {}, batch_size);
             write_png(output, image, config.display);
             std::println("Wrote {} ({} x {})", output.string(), request.extent.width, request.extent.height);

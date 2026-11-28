@@ -100,7 +100,7 @@ void print_sample(const SampleDiagnostic &report)
         for (std::size_t index = 0; index < report.lights.size(); ++index)
         {
             const auto &light = report.lights[index];
-            std::println("Light {} surface direct RGB: ({}, {}, {})", light.scene_index, light.direct.x, light.direct.y,
+            std::println("{} surface direct RGB: ({}, {}, {})", light.label(), light.direct.x, light.direct.y,
                          light.direct.z);
             if (light.kind == LightKind::Rectangle)
             {

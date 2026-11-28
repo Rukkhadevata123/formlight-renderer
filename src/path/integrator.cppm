@@ -44,6 +44,10 @@ export class PathIntegrator
   public:
     explicit PathIntegrator(const GltfScene &scene) : scene_(scene)
     {
+        if (scene.requires_punctual_lights)
+        {
+            throw std::invalid_argument("Required KHR_lights_punctual needs raster or hybrid mode");
+        }
         if (scene.requires_preview_optics)
         {
             throw std::invalid_argument(

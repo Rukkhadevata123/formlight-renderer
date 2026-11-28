@@ -206,11 +206,13 @@ struct SceneSettings
     double metal_fuzz_max{0.5};
     std::vector<HomogeneousMedium> media{};
     std::optional<AnimationSettings> animation{};
+    std::vector<std::uint32_t> disabled_light_nodes{};
 
     void fields(this auto &self, auto &&field)
     {
         field("asset", self.asset);
         field("animation", self.animation);
+        field("disabled_light_nodes", self.disabled_light_nodes);
         field("ground", self.ground);
         field("path_materials", self.path_materials);
         field("sampling_targets", self.sampling_targets);
@@ -354,6 +356,7 @@ struct LightingSettings
 {
     Vec3 ambient{};
     std::vector<LightSettings> lights{};
+    bool gltf_point_shadows{}; // Used in hybrid previews.
 
     bool operator==(const LightingSettings &) const = default;
 
@@ -361,6 +364,7 @@ struct LightingSettings
     {
         field("ambient", self.ambient);
         field("lights", self.lights);
+        field("gltf_point_shadows", self.gltf_point_shadows);
     }
 };
 
@@ -408,12 +412,15 @@ struct ActiveLight
 {
     std::size_t scene_index;
     DirectLight source;
+    LightOrigin origin{LightOrigin::Scene};
 };
 
 struct PreviewLighting
 {
     std::vector<ActiveLight> direct;
     Vec3 ambient{};
+    std::vector<std::uint32_t> disabled_light_nodes{};
+    bool gltf_point_shadows{};
 
     PreviewLighting() = default;
 
@@ -641,6 +648,8 @@ struct RenderRequest
         }
         auto &prepared = request.lighting.emplace();
         prepared.ambient = lighting->ambient;
+        prepared.disabled_light_nodes = scene.disabled_light_nodes;
+        prepared.gltf_point_shadows = lighting->gltf_point_shadows && render.mode == RenderMode::Hybrid;
         prepared.direct.reserve(lighting->lights.size());
         for (std::size_t i = 0; i < lighting->lights.size(); ++i)
         {
