@@ -160,19 +160,22 @@ void show_sample(const SampleDiagnostic &report)
 void show_report(const PixelDiagnostic &report)
 {
     ImGui::Text("Pixel (%d, %d)", report.pixel.x, report.pixel.y);
-    for (const auto &sample : report.samples)
+    for (const auto &[index, sample] : report.samples | std::views::enumerate)
     {
         if (report.samples.size() == 1)
         {
             show_sample(sample);
+            continue;
         }
-        else if (ImGui::TreeNode(&sample, "Sample (%.2f, %.2f), weight %.2g", sample.position.x, sample.position.y,
-                                 sample.weight))
+        ImGui::PushID(static_cast<int>(index));
+        if (ImGui::TreeNode("sample", "Sample (%.2f, %.2f), weight %.2g", sample.position.x, sample.position.y,
+                            sample.weight))
         {
             show_sample(sample);
             ImGui::Text("Sample RGB   %.7g  %.7g  %.7g", sample.color.r, sample.color.g, sample.color.b);
             ImGui::TreePop();
         }
+        ImGui::PopID();
     }
     ImGui::Spacing();
     ImGui::SeparatorText("Linear RGB");
@@ -277,6 +280,7 @@ export class ViewerWindow
     std::int64_t max_texture_size_{};
     ViewerAppearance appearance_;
     SettingsPanel settings_;
+    float report_height_{};
     SceneFileDialogs files_;
     std::filesystem::path title_path_;
     // Join the document's render workers before releasing textures, the window and SDL.
@@ -472,17 +476,25 @@ void ViewerWindow::draw()
         settings_.draw(document_, max_texture_size_);
         files_.draw(window_.get(), document_, texture_ != nullptr);
         ImGui::SeparatorText("Pixel inspector");
-        if (session.selection() && !session.report())
-        {
-            ImGui::TextUnformatted("Inspecting pixel...");
-        }
-        else if (const auto &report = session.report())
+        const float report_top = ImGui::GetCursorPosY();
+        if (const auto &report = session.report())
         {
             show_report(*report);
+            report_height_ = ImGui::GetCursorPosY() - report_top;
         }
-        else if (texture_)
+        else if (session.selection())
         {
-            ImGui::TextWrapped("Click the image to inspect a pixel.");
+            ImGui::TextUnformatted("Inspecting pixel...");
+            // Keep the scroll range while the replacement report is in flight.
+            ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(), report_top + report_height_));
+        }
+        else
+        {
+            report_height_ = 0;
+            if (texture_)
+            {
+                ImGui::TextWrapped("Click the image to inspect a pixel.");
+            }
         }
         ImGui::SeparatorText("Navigation");
         ImGui::TextWrapped("Middle-drag to orbit\nShift + middle-drag to pan\nScroll to zoom\nF to frame selection");

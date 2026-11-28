@@ -118,11 +118,13 @@ if(FORMLIGHT_BUILD_VIEWER)
     set_tests_properties(viewer_path_progress PROPERTIES TIMEOUT 30)
 
     add_test_suite(viewer_window_tests viewer
-        close_window display_rgb8)
+        close_window display_rgb8 inspector_scroll)
     target_link_libraries(viewer_window_tests PRIVATE formlight_viewer_window formlight_io SDL3::SDL3 imgui::imgui)
     add_dependencies(viewer_window_tests formlight-renderer)
     add_test(NAME viewer_close_during_render COMMAND viewer_window_tests close_window "${CMAKE_CURRENT_SOURCE_DIR}/scenes/lighting/box-area-light.toml")
     set_tests_properties(viewer_close_during_render PROPERTIES TIMEOUT 20 ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
+    add_test(NAME viewer_inspector_scroll COMMAND viewer_window_tests inspector_scroll "${CMAKE_CURRENT_SOURCE_DIR}/scenes/lighting/box-area-light.toml")
+    set_tests_properties(viewer_inspector_scroll PROPERTIES TIMEOUT 15 ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software")
     add_test(NAME viewer_display_rgb8 COMMAND "${CMAKE_COMMAND}"
         "-DRENDERER=$<TARGET_FILE:formlight-renderer>" "-DCHECK=$<TARGET_FILE:viewer_window_tests>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/viewer_display.cmake")
