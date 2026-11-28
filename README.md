@@ -14,6 +14,12 @@
 
 六个模型使用同一套通用预览灯组渲染：透过概念车的挡风玻璃可以看到红色座椅，黑棋兵的球顶透出折射偏移后的棋盘格。[车窗与棋兵前后对照](docs/scenes.md#六模型同机位验收) · [展示图素材署名](assets/README.md#gallery-image-credits)
 
+### 萤火虫动画
+
+![两只萤火虫绕植株飞行，亮斑随虫体越过叶片和盆土](docs/images/firefly-playback.webp)
+
+这是从 viewer 录下的完整一圈，约 16.67 秒。留意前景大叶片：萤火虫从背后经过时，叶脉周围会透出红光；飞离后，亮斑移向盆土。[播放操作、机位与帧率](docs/scenes.md#萤火虫动画播放) · [模型与动画署名](assets/README.md#gallery-image-credits)
+
 ### 透射、折射与体积厚度
 
 | TransmissionTest · 十二个材质球 | CompareIor · 两个 glTF 标志球 |

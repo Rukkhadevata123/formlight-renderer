@@ -2,7 +2,7 @@
 
 ## Gallery image credits
 
-Formlight rendered the images in the [model gallery](../README.md#模型预览). The six-model contact sheet and the before/after details use cropped and resized output. The pawn comparison also includes a render with the glass thickness set to zero.
+Formlight rendered the images in the [model gallery](../README.md#模型预览). The six-model contact sheet and the before/after details use cropped and resized output. The pawn comparison also includes a render with the glass thickness set to zero. The firefly animation captures one full loop from the viewer, cropped horizontally from its scene texture.
 
 | Model | Credit and terms |
 | --- | --- |
