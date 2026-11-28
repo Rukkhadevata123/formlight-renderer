@@ -15,7 +15,7 @@
 | CMake 目标 | 职责 | 关键源码位置 |
 | --- | --- | --- |
 | `formlight_renderer_core` | 几何、相机、线性图像、纹理采样、配置校验、光栅化与自定义 Shader、BVH、采样与介质 | `src/*.cppm`、`src/raster/`、`src/ray/`、`src/lighting/`、`src/path/`、`src/config/` |
-| `formlight_io` | PNG/JPEG 编解码、TOML 场景读写与安全写出 | `src/io/image_codec.*`、`src/config/scene_toml.*` |
+| `formlight_io` | PNG/JPEG 解码、PNG 写出与 TOML 场景读写 | `src/io/image_codec.*`、`src/config/scene_toml.*` |
 | `formlight_gltf` | glTF 导入（fastgltf + MikkTSpace）、路径积分器、前向混合预览与 `PathFrame` 分批累积 | `src/io/gltf*`、`src/path/integrator.cppm`、`src/preview*` |
 | `formlight-renderer` / `custom_shader` | 离线 CLI 与单像素诊断报告 / 可编程 Shader 独立示例 | `src/main.cpp`、`src/cli/`、`examples/custom_shader.cpp` |
 | `formlight-viewer`（可选） | 后台线程会话管理（`formlight_viewer_session`）与 SDL3 + ImGui 窗口（`formlight_viewer_window`） | `src/viewer/` |
@@ -39,7 +39,7 @@ flowchart TD
 
 ## 3. 场景里的 ID、slot 与借用生命周期
 
-在 `GltfScene::load` 中，fastgltf 完成解析后，代码从默认场景根节点深度遍历并合成世界变换。多个节点可共享同一网格，也允许存在纯变换父节点。容器内部用连续数组存资源、用 `slot`（数组下标）做映射去重：[加载实现](../src/io/gltf.cpp) · [资源容器](../src/io/gltf.cppm)
+在 `GltfScene::load` 中，fastgltf 完成解析后，代码从默认场景根节点深度遍历并合成世界变换。选定片段时，动画通道先在局部空间求值，父节点的运动再传给子节点。多个节点可共享同一网格，也允许存在纯变换父节点。容器内部用连续数组存资源、用 `slot`（数组下标）做映射去重：[加载实现](../src/io/gltf.cpp) · [资源容器](../src/io/gltf.cppm)
 
 | 映射表 | 键 → 值 | 作用 |
 | --- | --- | --- |
@@ -48,26 +48,26 @@ flowchart TD
 | `materials_` | 三角形 `material_index` → 已加载材质 | 槽 `0` 留给默认材质，glTF 材质 `i` 对应槽 `i + 1`（TOML 覆盖仍填写原索引 `i`） |
 
 **借用约定**：
-- `MeshInstance` 通过 `std::span<const Triangle>` 只读借用 `meshes_`；`SurfaceId` 用 `(InstanceId, PrimitiveId)` 唯一标识一次命中，即使多个实例共享同一网格也能准确区分。
+- 姿态快照共享三角形缓冲和纹理 mip 链。`MeshInstance` 通过 `std::span<const Triangle>` 只读借用缓冲中的三角形。`SurfaceId` 用 `(InstanceId, PrimitiveId)` 唯一标识一次命中，即使多个实例共享同一网格也能准确区分。
 - `SurfaceBvh` 在世界坐标下建包围盒，在叶节点将射线变换到实例局部坐标求交；解析球直接按 `ray.time` 求交。命中结果 `SurfacePoint` 以变体区分三角形重心坐标与球面坐标。
 - 只要 `PreviewRenderer`、`SurfaceBvh` 或未完成的 `PathFrame` 仍存活，它们所借用的 `GltfScene` 必须保持有效且地址稳定。[实例与变换](../src/mesh_instance.cppm) · [命中与射线起点](../src/ray_query.cppm) · [BVH 建树与遍历](../src/ray/bvh.cpp)
 
 ## 4. 光栅与混合渲染路径
 
 ```text
-PreviewRenderer::render
-└─ render_sample_grid
-   ├─ rasterize_visibility
-   │  ├─ RasterTriangle::prepare → for_each_clipped → clip_and_project
-   │  ├─ Solid（无透射的 OPAQUE / MASK）：piece.rasterize → for_each_hit → keep_nearest
-   │  └─ Layer（透射 / BLEND）：piece.for_each_hit → 收集实体前的片元到 LayerRows
-   ├─ oneTBB 按行并行着色：
-   │  ├─ shade → surface_material / shading_normal → shade_light
-   │  │  ├─ 方向光：raster 查 DirectionalShadowMap（含 PCF）；hybrid 查 SurfaceBvh
-   │  │  ├─ 点光源：距离衰减 + 射线遮挡
-   │  │  └─ 矩形灯：AreaLighting::evaluate
-   │  └─ composite_layers / composite_spatial_layers（后者分轮读取已完成的背景层）
-   └─ SSAA resolve（ssaa == 2 时 2×2 子像素在线性空间求平均）
+CLI 及普通预览     PreviewRenderer::render
+动画预览           AnimationRasterCache::render
+                         ↓
+render_raster → render_sample_grid
+  frame_visibility
+    rasterize_visibility → RasterTriangle::prepare → for_each_clipped → clip_and_project
+    Solid → rasterize → for_each_hit → keep_nearest
+    Layer → for_each_hit → 收集实体前的透明片元
+  oneTBB 按行着色
+    shade → surface_material / shading_normal → shade_light
+    方向光 → 阴影图或 SurfaceBvh；点灯 → 有限线段；矩形灯 → AreaLighting::evaluate
+    composite_layers / composite_spatial_layers
+  resolve_samples（2×2 SSAA 在线性空间取平均）
 ```
 
 - **裁剪、覆盖与精确导数**：`clip_and_project` 在相机空间裁剪近远平面，并让每个裁剪新顶点保留原三角形的重心权重；`ScreenTriangle` 按像素中心与 top-left 规则测试覆盖；`RasterTriangle::interpolate` 用逆视深恢复透视校正权重与解析屏幕导数，因此多套 UV、Mipmap 与法线贴图都能直接从原始三角形重建。[裁剪](../src/raster/clipping.cpp) · [覆盖](../src/raster/coverage.cppm) · [插值与导数](../src/raster/raster.cppm)
@@ -107,18 +107,26 @@ PreviewRenderer::render → PathFrame::render_batch（8×8 tile 并行）
 
 - **相机采样与区间换算**：`trace_primary` 按子像素坐标与种子派生稳定采样键，并按需抽薄透镜光圈与快门时刻；`trace_camera_ray` 将相机视空间裁剪深度转换为射线参数开区间，再交给 `PathIntegrator::accumulate`。
 - **路径迭代断点**：追踪镜面/金属/玻璃反射折射可从 `specular_bounce` 下断点；排查发光网格或玻璃球采样概率可从 `DirectionTargets::density` 下断点。[相机与分批调度](../src/preview/path_frame.cpp) · [路径积分器](../src/path/integrator.cppm) · [采样目标](../src/path/target_sampling.cppm)
-- **分批原子性**：`PathFrame` 保存已完成样本数与各子像素的 `RayRadianceSum`。每批渲染都在私有副本 `next` 上追加下一段连续样本，整批完成后才 `swap` 发布，中途取消不会污染已有画面。CLI 循环批次直至达到目标值，`diagnose` 则直接调用 `trace_primary` 重放 `[0, samples)` 前缀。[分批累积回归](../tests/path/path_frame.cpp)
+- **分批原子性**：`PathFrame` 保存已完成样本数与各子像素的 `RayRadianceSum`。每批渲染都在私有副本 `next` 上追加下一段连续样本，整批成功后才用 `next` 替换已发布的累积结果，中途取消不会污染已有画面。CLI 循环批次直至达到目标值，`diagnose` 则直接调用 `trace_primary` 重放 `[0, samples)` 前缀。[分批累积回归](../tests/path/path_frame.cpp)
 
-## 6. Viewer 的双线程协作
+## 6. Viewer 的后台任务与动画播放
 
 | 线程 | 调用链与职责 |
 | --- | --- |
 | **主线程（UI）** | `ViewerWindow::poll / draw → update_image → ViewerDocument::update → ViewerSession::update`；收到新发布的 `ColorImage` 后，经 `upload` 按 SDL 返回行距写入 RGBA32 流式纹理 |
 | **后台线程（`PreviewJob`）** | `ViewerSession::schedule_render` 在路径模式派发 `PathFrame::render_batch`（每批 8 样本）。光栅和混合模式使用 `PreviewRenderer` 着色，动画会话先经 `AnimationRasterCache::render` 复用静态可见面。左键拾取另起独立任务调用 `renderer.diagnose` |
 
-核心生命周期与状态约定：
-- **所有权层级**：`ViewerWindow` 拥有 `ViewerDocument`，`ViewerDocument` 拥有 `ViewerSession`，其内部的 `ViewerScene` 为借用它的工作线程提供稳定地址；析构时渲染与拾取线程先 `cancel` 并 join，之后才释放场景与窗口资源。
-- **修订号与续算**：每次移动相机或改动设置都会递增 `requested_`，后台返回时仅发布与当前修订号匹配的路径批次。只调高 `path_samples` 会沿用已有 `PathFrame` 续算（例如从 19/35 依次发布 27/35、35/35）；只调曝光或色调映射直接重显当前线性 HDR 帧；点击 **Cancel** 保留屏幕上已完成的完整批次，点击 **Resume** 从断点继续。[窗口入口](../src/viewer/main.cpp) · [会话调度](../src/viewer/session.cpp) · [状态与任务定义](../src/viewer/session.cppm) · [绘制与纹理上传](../src/viewer/window.cppm)
+### 一帧动画经过哪里
+
+1. `ViewerScene::load` 保留选中片段的关键帧。拖动时间或播放时，`ViewerSession::set_animation_pose` 从同一份资产派生新姿态，经 `GltfScene::sampled_pose` 更新网格实例与节点点灯的世界变换。[场景与姿态](../src/io/gltf.cpp) · [会话调度](../src/viewer/session.cpp)
+2. `schedule_render` 将相机、片段时间和姿态交给后台渲染任务。`AnimationRasterCache` 依据静态实例集合、相机、采样网格及有效裁剪范围判断能否命中缓存：命中时直接复用静态深度和插值结果，再叠加运动表面、按深度重新筛选透明片元，并按当前灯位着色。[可见面与透明合成](../src/preview/compositing.cpp)
+3. `ViewerSession::update` 发布完成的帧，窗口将线性颜色映射为 RGB8 并上传至 SDL 纹理。暂停时会定格在已发布帧对应的片段时间；拾取任务同样持有该帧的姿态与视图，可独立重放命中的图元。[纹理上传与呈现](../src/viewer/window.cppm) · [实测与同帧对照](fireflies.md#虫翼遮挡与暂停重放)
+
+`ViewerDocument` 持有会话；进行中的渲染、拾取和屏幕上的当前帧各自保有对应姿态的生命周期，退出时先取消并回收工作线程。路径模式按修订号发布累积批次：增加 `path_samples` 可接着当前前缀续算，改动机位或积分设置则重新累积；调整曝光和色调映射只需重显已有线性图像。[帧与任务的所有权](../src/viewer/session.cppm)
+
+下图是 Final Scene 的路径预览，右侧显示已累积的样本和目标数。首页的动画窗口在同一处显示时间滑块。
+
+![Final Scene 的路径预览与分批累积进度](images/viewer.png)
 
 在启用 Viewer 的构建中可运行以下回归，分别验证渐进续算/拾取，以及 CLI PNG 与 SDL 场景纹理在 Clip、降一档曝光和 Reinhard 下的逐像素 RGB8 一致性：
 

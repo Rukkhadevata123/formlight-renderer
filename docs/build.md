@@ -1,10 +1,10 @@
 # 构建目录与本机配置
 
-[首页](../README.md#构建与运行)给出了带交互窗口的最短构建命令。仓库自带的共享 preset `release` 使用 **Ninja**、**`clang-cl`** 和自定义 triplet **`x64-windows-clang-release`**，默认构建目录为 `build/release`。以下命令均在仓库根目录的 PowerShell 中运行。[共享 preset](../CMakePresets.json) · [triplet](../triplets/x64-windows-clang-release.cmake)
+[首页](../README.md#构建与运行)给出了配置、构建、测试和首次启动的命令。仓库自带的共享 preset `release` 使用 **Ninja**、**`clang-cl`** 和自定义 triplet **`x64-windows-clang-release`**；默认构建目录为 `build/release`。以下命令均在仓库根目录的 PowerShell 中运行。[共享 preset](../CMakePresets.json) · [triplet](../triplets/x64-windows-clang-release.cmake)
 
 ## 1. 用 `CMakeUserPresets.json` 收口本机路径与缓存
 
-共享 preset 通过环境变量 `VCPKG_ROOT` 定位 `scripts/buildsystems/vcpkg.cmake`。如果不希望每次配置前手动设置环境变量，也不希望 vcpkg 向 `%LOCALAPPDATA%\vcpkg` 写入缓存，可以在仓库根目录创建 `CMakeUserPresets.json`（已被 `.gitignore` 忽略），把本机路径和缓存统一收口到 vcpkg 根目录与项目构建目录中：
+共享 preset 通过环境变量 `VCPKG_ROOT` 定位 `scripts/buildsystems/vcpkg.cmake`。在仓库根目录创建 Git 忽略的 `CMakeUserPresets.json`，可以固定工具链、下载目录、二进制缓存和 registry 缓存的位置。以下为 Windows 本机示例。
 
 ```json
 {
@@ -64,7 +64,7 @@ $cli = Join-Path $headless 'formlight-renderer.exe'
 
 ## 3. 构建选项与运行时注意
 
-- **`FORMLIGHT_BUILD_VIEWER`**：设为 `ON` 时会启用 `vcpkg.json` 的 `viewer` feature，额外引入 SDL3、Dear ImGui 和窗口相关回归测试；设为 `OFF` 时仅构建 CLI 和示例，仍完整支持 `raster`、`hybrid` 和 `path` 三种模式。
+- **`FORMLIGHT_BUILD_VIEWER`**：设为 `ON` 时会启用 `vcpkg.json` 的 `viewer` feature，额外引入 SDL3、Dear ImGui 和窗口相关回归测试；设为 `OFF` 时仍会构建 CLI 和示例，启用 `BUILD_TESTING` 时也会构建无窗口测试。CLI 支持 `raster`、`hybrid` 和 `path` 三种模式。
 - **动态库部署**：当前 triplet 采用动态链接，运行时请保留可执行文件同目录下的依赖 DLL（由 vcpkg 自动拷贝）。
 - **资源路径规则**：内置 `final_scene` 预设在 CMake 配置期记录了源码目录下的 `assets/earthmap.jpg`；自定义 TOML 场景中的资产与纹理路径则统一相对于该 TOML 文件所在目录解析。
 

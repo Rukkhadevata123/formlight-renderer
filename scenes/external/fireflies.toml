@@ -1,0 +1,36 @@
+# Copy this scene next to the external DiffuseTransmissionPlant.glb model.
+[scene]
+asset = "DiffuseTransmissionPlant.glb"
+ground = false
+
+[scene.animation]
+clip = 0
+time = 0.0
+
+[camera]
+auto_frame = false
+position = [0.68, 0.56, 0.38]
+target = [0.07, 0.40, -0.012]
+vertical_fov_degrees = 62
+
+[render]
+mode = "raster"
+width = 640
+height = 480
+ssaa = 1
+diffuse_transmission = true
+
+[display]
+tone_mapping = "reinhard"
+exposure_ev = 0
+
+[lighting]
+ambient = [0.025, 0.032, 0.04]
+gltf_point_shadows = false
+
+[[lighting.lights]]
+type = "directional"
+toward_light = [-1, 2, 1]
+color = [0.6, 0.75, 1]
+intensity = 0.24
+shadows = false

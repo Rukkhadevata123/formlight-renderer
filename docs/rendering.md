@@ -1,6 +1,8 @@
 # 渲染方程与采样
 
-以方盒软阴影场景为例：半影中的像素 `(85, 310)`，线性 RGB 为 `(0.06451683, 0.06451683, 0.06451683)`。要解释这个数值，需要回答两个问题——**相机先看到了哪一块表面？到达该表面的光从哪里来？** 在该像素向矩形灯面发出的 64 条线段中，有 35 条被方盒遮挡；其余 29 条各自贡献多少能量，则取决于距离、入射角与地面材质。[方盒阴影实验](box-shadows.md)
+以方盒软阴影场景为例：半影中的像素 `(85, 310)`，线性 RGB 为 `(0.06451683, 0.06451683, 0.06451683)`。在该像素向矩形灯面发出的 64 条线段中，有 35 条被方盒遮挡；其余 29 条各自贡献多少能量，则取决于距离、入射角与地面材质。[方盒阴影实验](box-shadows.md)
+
+矩形灯的采样权重与路径反弹共用下面的表面方程。玻璃和叶片还会从表面另一侧接收光，详见[glTF 光学材质](#6-gltf-光学材质)。
 
 ## 1. 表面的渲染方程与三种模式
 
@@ -18,79 +20,13 @@ $$
 
 | 模式 | 主可见性（第一个命中点） | 光照与着色方式 |
 | --- | --- | --- |
-| `raster` | 三角形裁剪、投影，按像素中心覆盖和深度选面 | glTF 材质直接着色；方向光支持阴影图（`pcf = true` 时做 3×3 深度过滤） |
+| `raster` | 三角形裁剪、投影，按像素中心覆盖和深度选面 | glTF 材质直接着色；方向光支持阴影图（`pcf = true` 时平均 3×3 个纹素的透过率） |
 | `hybrid` | 复用同一套光栅主可见性 | 着色期经 BVH 发射遮挡射线；矩形面光源对多个灯面采样点求平均 |
-| `path` | 相机射线经 `SurfaceBvh` 求最近表面（若有介质则先竞争自由程） | 叠加自发光与显式矩形灯直接项，再迭代追踪多跳反弹；逃逸时读环境辐亮度 |
+| `path` | 相机射线经 `SurfaceBvh` 求最近表面（有介质时还要比较首次散射距离） | 叠加自发光与显式矩形灯直接项，再迭代追踪多跳反弹；逃逸时读环境辐亮度 |
 
-### glTF 玻璃的透射与折射
+### 直接光与漫反射续射
 
-在 `raster` 与 `hybrid` 预览中，glTF 的 `KHR_materials_transmission`、`KHR_materials_ior` 与 `KHR_materials_volume` 按以下四个环节计算：
-
-#### 表面覆盖与薄片透光
-
-`alphaMode` 控制几何覆盖与透明混合，而完全覆盖像素的表面（如车窗）同样可以透光。透射份额 $t$ 取 `transmissionFactor` 乘透射贴图的线性 R 通道（无贴图时只取因子）。对光滑薄片，着色器沿同一相机子样本读取背景 $L_{\mathrm{behind}}$，在保留表面镜面高光、将直接漫反射乘以 $1 - t$ 的同时，按线性空间逐通道叠加透射贡献：
-
-$$
-L_{\text{trans}} = t(1 - m)(1 - F_v)\, \mathrm{baseColor}\, L_{\mathrm{behind}}
-$$
-
-其中 $m$ 为金属度、$F_v$ 为视角对应的界面反射率。[十二球对照](scenes.md#磨砂玻璃与彩色投影) · [Khronos 透射规范](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_transmission)
-
-#### 磨砂模糊与彩色阴影
-
-当粗糙度 $r > 0$ 时，预览对已完成的背景层做局部空间滤波，输出像素半径为：
-
-$$
-R_{\text{blur}} = r^2 \min\left(16,\, \frac{\min(w, h)}{48}\right)
-$$
-
-（SSAA 按子样本网格换算）；玻璃与透明片元从远到近分轮合成，每轮读取上一轮完成的颜色与深度，自动排除被前景遮住的邻域像素。
-
-直射光穿过玻璃时同样会被染色：方向光阴影图在每个纹素内累乘各层玻璃的 RGB 透过率，3×3 PCF 对 9 个结果取均值；混合模式沿灯光射线逐层累乘，遇不透明物体即归零。例如两层正入射薄片各自透过 $(0.48, 0.96, 0.24)$ 时，接收面入射光乘以 $(0.2304, 0.9216, 0.0576)$。[方向光阴影图](../src/raster/shadow_map.cppm) · [阴影射线](../src/lighting/direct_lighting.cppm)
-
-#### 折射率（IOR）与体积厚度
-
-正入射反射率由折射率 $n$ 决定：
-
-$$
-F_0 = \left(\frac{n - 1}{n + 1}\right)^2
-$$
-
-其余入射角按 Schlick 近似求 $F_v$（CompareIor 左球 $n = 1.5$ 得 4%，右球 $n = 2.42$ 约 17.2%）。当材质带有网格厚度 $h$（`thicknessFactor` 乘厚度贴图线性 G 通道）时，预览按 Snell 定律求入射折射后的世界单位方向 $s$，沿该方向穿过节点线性变换 $M$ 后的世界路程为：
-
-$$
-d = \frac{h}{\lVert M^{-1} s \rVert}
-$$
-
-再将估计的出射点投回背景层采样，从而在非均匀缩放下也能得到正确的折射位移。[双球实拍](scenes.md#两个-gltf-标志球) · [Khronos IOR 规范](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_ior)
-
-#### 体积传播吸收与近似边界
-
-每个线性颜色通道的透射率再乘以 Beer-Lambert 衰减因子：
-
-$$
-T_{\text{vol}} = c^{d / D}
-$$
-
-其中 $c$ 为 `attenuationColor`、$D$ 为世界单位 `attenuationDistance`（省略时默认无穷大，衰减因子为 `1`，例如黑棋兵的青绿色来自界面底色而非吸收）。在回归夹具中（$n = 2$、$c = (0.25, 0.5, 1)$、$D = 0.5$，正入射世界路程约 `0.502`），计入界面反射后白色背景透出线性 RGB `(0.2210, 0.4432, 0.8889)`。[棋兵实拍](scenes.md#棋兵的厚玻璃) · [解析值回归](../tests/raster/transmission_layers.cpp) · [Khronos 体积规范](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_volume)
-
-光栅/混合预览仅做单次入射折射估算（采样点落到视口外或邻域被前景挡住时退回当前像素背景；交叠透明层只能读取上一轮已完成的背景；阴影沿原灯光直线累乘透过率）。若要观察真实的双界面折射、内部全反射与焦散，请使用 `path` 模式的实体玻璃场景。[Cornell 玻璃场景](../scenes/path/cornell-glass.toml)
-
-### 薄叶片的漫透射
-
-`KHR_materials_diffuse_transmission` 将非金属材质的一部分漫反射分给另一侧的入射光。漫透射份额 $d$ 等于材质因子乘以强度贴图的线性 alpha；透射色 $C_d$ 取颜色因子与 sRGB 贴图解码后的 RGB 逐通道相乘。正面光的漫反射项乘以 $1-d$，镜面高光沿用原有求值。叶片轮廓继续由底色贴图和 `alphaMode` 决定。
-
-设着色法线 $N$ 朝向观察侧，$L$ 指向光源，$m$ 为金属度，$t$ 为镜面透射份额。光从叶背入射时，预览将入射光的线性 RGB 乘以下式，并使用该光源的遮挡结果：
-
-$$
-C_d\, d\,(1-m)(1-t)(1-F_v)\,\frac{\max(-N\cdot L,0)}{\pi}
-$$
-
-$F_v$ 是观察方向的介电 Schlick 反射率，正对叶片且折射率为 1.5 时，出射光保留 96%。透射色独立于叶片正面的绿色底色，所以黄绿色点灯可以照出红色叶脉。常量环境光按两侧均匀照明混合反射色和透射色。若材质还声明厚度与有限衰减距离，漫透射沿几何法线估计世界路程并应用体积吸收。这条直接光路径用于 `raster` 与 `hybrid`。[叶背定格与探针](scenes.md#萤火虫照亮叶背) · [Khronos 扩展说明](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_diffuse_transmission)
-
-### 直接光 BRDF 与路径漫反射续射的区分
-
-- **显式光源直接光照**：光栅与混合模式支持方向光、点光源和矩形灯；`path` 当前显式枚举矩形灯，并可通过反弹命中发光三角形。对显式光源求值时统一使用 glTF **Metallic-Roughness BRDF**（漫反射底色按 `1 - metallic` 缩放，镜面项采用 GGX 法线分布、Schlick-Smith 遮蔽与 Schlick Fresnel；`evaluate_times_cosine` 已乘入接收面余弦）。
+- **显式光源直接光照**：光栅与混合模式支持方向光、点光源和矩形灯；`path` 当前显式枚举矩形灯，并可通过反弹命中发光三角形。光栅预览和路径模式的漫反射表面共用 `MetallicRoughnessBrdf` 计算显式直接光。漫反射底色按 `1 - metallic` 缩放，镜面项采用 GGX 法线分布、Schlick-Smith 遮蔽与 Schlick Fresnel。`evaluate_times_cosine` 的返回值已乘入接收面余弦。
 - **路径漫反射续射**：`path` 在漫反射表面的后续反弹采样采用 **Lambertian** 权重，阅读代码时需将其与显式直接项里的粗糙镜面高光分开理解。[材质求值](../src/lighting/material.cppm) · [显式光源分派](../src/preview/shading.cpp) · [路径积分器](../src/path/integrator.cppm)
 
 ## 2. 矩形面光源、可见性与移位 Halton 采样
@@ -211,3 +147,71 @@ $scene = "scenes/lighting/color-bleed-room.toml"
   3. sRGB 传输函数编码并舍入为 8 位整数。
 
   CLI 将三通道写出为 PNG，Viewer 将完全相同的 RGB 与不透明 alpha 写入 SDL 纹理。[显示变换](../src/image.cppm) · [CLI 与 Viewer 逐像素对照](../tests/viewer/display_rgb8.cpp)
+
+## 6. glTF 光学材质
+
+### glTF 玻璃的透射与折射
+
+在 `raster` 与 `hybrid` 预览中，glTF 的 `KHR_materials_transmission`、`KHR_materials_ior` 与 `KHR_materials_volume` 按以下四个环节计算：
+
+#### 表面覆盖与薄片透光
+
+`alphaMode` 控制几何覆盖与透明混合，而完全覆盖像素的表面（如车窗）同样可以透光。透射份额 $t$ 取 `transmissionFactor` 乘透射贴图的线性 R 通道（无贴图时只取因子）。对光滑薄片，着色器沿同一相机子样本读取背景 $L_{\mathrm{behind}}$，在保留表面镜面高光、将直接漫反射乘以 $1 - t$ 的同时，按线性空间逐通道叠加透射贡献：
+
+$$
+L_{\text{trans}} = t(1 - m)(1 - F_v)\, \mathrm{baseColor}\, L_{\mathrm{behind}}
+$$
+
+其中 $m$ 为金属度、$F_v$ 为视角对应的界面反射率。[十二球对照](gltf-gallery.md#磨砂玻璃与彩色投影) · [Khronos 透射规范](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_transmission)
+
+#### 磨砂模糊与彩色阴影
+
+当粗糙度 $r > 0$ 时，预览对已完成的背景层做局部空间滤波，输出像素半径为：
+
+$$
+R_{\text{blur}} = r^2 \min\left(16,\, \frac{\min(w, h)}{48}\right)
+$$
+
+（SSAA 按子样本网格换算）；玻璃与透明片元从远到近分轮合成，每轮读取上一轮完成的颜色与深度，自动排除被前景遮住的邻域像素。
+
+直射光穿过玻璃时同样会被染色：方向光阴影图在每个纹素内累乘各层玻璃的 RGB 透过率，3×3 PCF 对 9 个结果取均值；混合模式沿灯光射线逐层累乘，遇不透明物体即归零。例如两层正入射薄片各自透过 $(0.48, 0.96, 0.24)$ 时，接收面入射光乘以 $(0.2304, 0.9216, 0.0576)$。[方向光阴影图](../src/raster/shadow_map.cppm) · [阴影射线](../src/lighting/direct_lighting.cppm)
+
+#### 折射率（IOR）与体积厚度
+
+正入射反射率由折射率 $n$ 决定：
+
+$$
+F_0 = \left(\frac{n - 1}{n + 1}\right)^2
+$$
+
+其余入射角按 Schlick 近似求 $F_v$（CompareIor 左球 $n = 1.5$ 得 4%，右球 $n = 2.42$ 约 17.2%）。当材质带有网格厚度 $h$（`thicknessFactor` 乘厚度贴图线性 G 通道）时，预览按 Snell 定律求入射折射后的世界单位方向 $s$，沿该方向穿过节点线性变换 $M$ 后的世界路程为：
+
+$$
+d = \frac{h}{\lVert M^{-1} s \rVert}
+$$
+
+再将估计的出射点投回背景层采样，从而在非均匀缩放下也能得到正确的折射位移。[双球实拍](gltf-gallery.md#两个-gltf-标志球) · [Khronos IOR 规范](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_ior)
+
+#### 体积传播吸收与近似边界
+
+每个线性颜色通道的透射率再乘以 Beer-Lambert 衰减因子：
+
+$$
+T_{\text{vol}} = c^{d / D}
+$$
+
+其中 $c$ 为 `attenuationColor`、$D$ 为世界单位 `attenuationDistance`（省略时默认无穷大，衰减因子为 `1`，例如黑棋兵的青绿色来自界面底色而非吸收）。在回归夹具中（$n = 2$、$c = (0.25, 0.5, 1)$、$D = 0.5$，正入射世界路程约 `0.502`），计入界面反射后白色背景透出线性 RGB `(0.2210, 0.4432, 0.8889)`。[棋兵实拍](gltf-gallery.md#棋兵的厚玻璃) · [解析值回归](../tests/raster/transmission_layers.cpp) · [Khronos 体积规范](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_volume)
+
+光栅/混合预览仅做单次入射折射估算（采样点落到视口外或邻域被前景挡住时退回当前像素背景；交叠透明层只能读取上一轮已完成的背景；阴影沿原灯光直线累乘透过率）。若要观察真实的双界面折射、内部全反射与焦散，请使用 `path` 模式的实体玻璃场景。[Cornell 玻璃场景](../scenes/path/cornell-glass.toml)
+
+### 薄叶片的漫透射
+
+`KHR_materials_diffuse_transmission` 将非金属材质的一部分漫反射分给另一侧的入射光。漫透射份额 $d$ 等于材质因子乘以强度贴图的线性 alpha；透射色 $C_d$ 取颜色因子与 sRGB 贴图解码后的 RGB 逐通道相乘。正面光的漫反射项乘以 $1-d$，镜面高光沿用原有求值。叶片轮廓继续由底色贴图和 `alphaMode` 决定。
+
+设着色法线 $N$ 朝向观察侧，$L$ 指向光源，$m$ 为金属度，$t$ 为镜面透射份额。光从叶背入射时，预览将入射光的线性 RGB 乘以下式，并使用该光源的遮挡结果：
+
+$$
+C_d\, d\,(1-m)(1-t)(1-F_v)\,\frac{\max(-N\cdot L,0)}{\pi}
+$$
+
+$F_v$ 是观察方向的介电 Schlick 反射率，正对叶片且折射率为 1.5 时，这个界面因子 $1-F_v$ 为 0.96。透射色独立于叶片正面的绿色底色，所以黄绿色点灯可以照出红色叶脉。常量环境光按两侧均匀照明混合反射色和透射色。若材质还声明厚度与有限衰减距离，漫透射沿几何法线估计世界路程并应用体积吸收。这条直接光路径用于 `raster` 与 `hybrid`。[叶背定格与探针](fireflies.md#萤火虫照亮叶背) · [Khronos 扩展说明](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_diffuse_transmission)
