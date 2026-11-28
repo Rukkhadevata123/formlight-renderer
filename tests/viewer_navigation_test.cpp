@@ -1,3 +1,5 @@
+#include "preview_test_support.hpp"
+
 #include "viewer_wait.hpp"
 
 import std;
@@ -27,7 +29,7 @@ void check_pan_from_above()
 
 void check_image(const ColorImage &actual, const SceneConfig &config)
 {
-    const auto reference = render_scene(prepare_render(config));
+    const auto reference = test::render_scene(prepare_render(config));
     const auto [width, height] = reference.extent();
     if (actual.extent().width != width || actual.extent().height != height)
     {
@@ -286,9 +288,12 @@ void check_frame_replacement(const std::filesystem::path &asset, const std::file
     session.render_settings().ssaa = 2;
     document.apply_settings();                      // This edit must reach the first frame of the new asset.
     session.light_settings()->lights[0].width = -1; // An unapplied draft survives the switch.
+    session.shutter_settings().close = 0.75;
     document.set_display_settings({-2});
     const auto *opened = finish_open();
     if (!opened || !document.open_error().empty() || document.display_path() != external_model ||
+        document.session().shutter_settings().close != 0.75 ||
+        document.session().scene_snapshot().camera.shutter.close != config.camera.shutter.close ||
         document.session().light_settings()->lights[0].width != -1 ||
         document.session().scene_snapshot().display.exposure_ev != -2)
     {
@@ -303,6 +308,7 @@ void check_frame_replacement(const std::filesystem::path &asset, const std::file
     check_image(*opened, config);
 
     auto &active = document.session();
+    active.shutter_settings() = config.camera.shutter;
     active.light_settings() = config.lighting;
     for (const auto mode : {RenderMode::Path, RenderMode::Hybrid})
     {

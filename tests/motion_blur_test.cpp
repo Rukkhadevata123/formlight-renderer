@@ -1,3 +1,5 @@
+#include "preview_test_support.hpp"
+
 import std;
 import formlight.preview;
 import formlight.scene_toml;
@@ -11,8 +13,8 @@ void check_exposure(SceneConfig config)
     config.render.extent = {1, 1};
     config.render.path_samples = 16384;
     const auto request = prepare_render(config);
-    const auto report = diagnose_pixel(request, {0, 0});
-    if (report.samples.size() != config.render.path_samples || report.color.r != render_scene(request)[0, 0].r)
+    const auto report = test::diagnose_pixel(request, {0, 0});
+    if (report.samples.size() != config.render.path_samples || report.color.r != test::render_scene(request)[0, 0].r)
     {
         throw std::runtime_error("Shutter samples or replayed exposure differ from the frame");
     }
@@ -41,7 +43,7 @@ void check_lens_and_shutter(SceneConfig config)
     config.render.path_samples = 16;
     config.camera.lens = {.focus_distance = 5, .defocus_angle_degrees = 1};
     config.camera.shutter = {0.4, 0.6};
-    const auto report = diagnose_pixel(prepare_render(config), {40, 40});
+    const auto report = test::diagnose_pixel(prepare_render(config), {40, 40});
     if (report.samples.size() != 4 * config.render.path_samples)
     {
         throw std::runtime_error("Joint lens and shutter sampling used the wrong number of camera rays");
@@ -64,11 +66,11 @@ void check_frozen_glass(SceneConfig config)
     config.camera.shutter = {0.5, 0.5};
     auto &sphere = config.scene.spheres.at(0);
     sphere.type = PathSurface::Dielectric;
-    const auto frozen = diagnose_pixel(prepare_render(config), {0, 0});
+    const auto frozen = test::diagnose_pixel(prepare_render(config), {0, 0});
     sphere.shape.center = {0, 0, -5};
     sphere.shape.displacement = {};
     config.camera.shutter = {};
-    const auto reference = diagnose_pixel(prepare_render(config), {0, 0});
+    const auto reference = test::diagnose_pixel(prepare_render(config), {0, 0});
     // Only first-interface Fresnel reflections reach the white sky within one bounce.
     if (frozen.samples.size() != 1 || frozen.samples.front().time != 0.5 || frozen.color.r != reference.color.r ||
         !(frozen.color.r > 0 && frozen.color.r < 0.1))

@@ -71,8 +71,8 @@ void PreviewRenderer::set_lighting(std::optional<PreviewLighting> lighting)
                                (point && point->shadows)))
             {
                 // Shadow rays travel toward the light, so their front face is the light's back face.
-                blockers_ = std::make_shared<TriangleBvh>(scene_.instances(), shadow_filter,
-                                                          scene_.face_culling(CullFace::Front));
+                blockers_ = std::make_shared<SurfaceBvh>(scene_.instances(), std::span<const SphereInstance>{},
+                                                         shadow_filter, scene_.face_culling(CullFace::Front));
             }
             if (directional && directional->shadows == ShadowMethod::Map)
             {
@@ -190,6 +190,12 @@ LinearColor PreviewRenderer::shade(const RasterHit &hit, PixelCoord pixel, const
 
     const MetallicRoughnessBrdf brdf{material, normal, to_eye, 1 - material.transmission};
     const auto pixel_index = static_cast<std::uint64_t>(pixel.y) * view.camera.extent().width + pixel.x;
+    const SurfaceRayOrigin receiver{instance, face, weights};
+    const DirectLightContext context{.pixel = pixel_index,
+                                     .pattern = view.area_light_pattern,
+                                     .stop = stop,
+                                     .blockers = blockers_.get(),
+                                     .transmission = &shadow_transmission_};
     Vec3 direct{};
     for (std::size_t i = 0; i < lighting_->direct.size(); ++i)
     {
@@ -198,8 +204,7 @@ LinearColor PreviewRenderer::shade(const RasterHit &hit, PixelCoord pixel, const
             throw std::runtime_error("Rendering cancelled");
         }
         auto *light_record = record ? &record->lights.emplace_back() : nullptr;
-        const Vec3 contribution =
-            shade_light(i, brdf, instance, face, weights, pixel_index, view.area_light_pattern, stop, light_record);
+        const Vec3 contribution = shade_light(i, brdf, receiver, context, light_record);
         direct = direct + contribution;
         if (light_record)
         {
@@ -211,15 +216,14 @@ LinearColor PreviewRenderer::shade(const RasterHit &hit, PixelCoord pixel, const
     return material.outgoing_color(radiance + direct);
 }
 
-Vec3 PreviewRenderer::shade_light(std::size_t index, const MetallicRoughnessBrdf &brdf, const MeshInstance &instance,
-                                  const Triangle &face, Barycentrics weights, std::uint64_t pixel,
-                                  AreaLightPattern pattern, std::stop_token stop, DiagnosticLight *record) const
+Vec3 PreviewRenderer::shade_light(std::size_t index, const MetallicRoughnessBrdf &brdf,
+                                  const SurfaceRayOrigin &receiver, const DirectLightContext &context,
+                                  DiagnosticLight *record) const
 {
     const auto &light = lighting_->direct[index].source;
     if (const auto *area = std::get_if<AreaLighting>(&light))
     {
-        return area->evaluate(SurfaceRayOrigin{instance, face, weights}, brdf, pixel, blockers_.get(), pattern, record,
-                              stop, {}, shadow_transmission_);
+        return area->evaluate(receiver, brdf, context, record);
     }
 
     LightSample sample;
@@ -227,21 +231,17 @@ Vec3 PreviewRenderer::shade_light(std::size_t index, const MetallicRoughnessBrdf
     if (const auto *point = std::get_if<PointLighting>(&light))
     {
         kind = LightKind::Point;
-        const SurfaceRayOrigin receiver{instance, face, weights};
         sample = evaluate_finite_light_sample(brdf, point->light.incident(receiver.position()), receiver,
                                               point->light.position(), point->shadows ? blockers_.get() : nullptr,
-                                              record != nullptr, shadow_transmission_);
+                                              record != nullptr, context.transmission);
     }
     else
     {
         kind = LightKind::Directional;
         const auto &directional = std::get<DirectionalLighting>(light);
-        sample = evaluate_light_sample(brdf, directional.light.incident(), std::nullopt,
-                                       [&]
-                                       {
-                                           return directional_shadow(directional, shadow_maps_[index].get(), instance,
-                                                                     face, weights, record != nullptr);
-                                       });
+        sample = evaluate_light_sample(
+            brdf, directional.light.incident(), std::nullopt,
+            [&] { return directional_shadow(directional, shadow_maps_[index].get(), receiver, record != nullptr); });
     }
     if (record)
     {
@@ -252,20 +252,18 @@ Vec3 PreviewRenderer::shade_light(std::size_t index, const MetallicRoughnessBrdf
 }
 
 ShadowResult PreviewRenderer::directional_shadow(const DirectionalLighting &light, const DirectionalShadowMap *map,
-                                                 const MeshInstance &instance, const Triangle &face,
-                                                 Barycentrics weights, bool identify_blocker) const
+                                                 const SurfaceRayOrigin &receiver, bool identify_blocker) const
 {
     if (map)
     {
-        const Vec3 world = instance.transform.to_world_point(face.position_at(weights));
-        const Vec3 geometric_normal = instance.transform.to_world_normal(face.geometric_normal());
-        return ShadowResult::from_transmittance(map->transmittance(world, geometric_normal, light.pcf));
+        return ShadowResult::from_transmittance(
+            map->transmittance(receiver.position(), receiver.geometric_normal(), light.pcf));
     }
     if (light.shadows == ShadowMethod::Ray)
     {
-        const Ray ray = SurfaceRayOrigin{instance, face, weights}.along(light.light.toward_light());
+        const Ray ray = receiver.along(light.light.toward_light());
         return trace_shadow(*blockers_, ray, {0, std::numeric_limits<double>::infinity()}, identify_blocker,
-                            shadow_transmission_);
+                            &shadow_transmission_);
     }
     return {ShadowState::Disabled};
 }

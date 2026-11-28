@@ -242,7 +242,7 @@ GltfMaterial read_material(const fastgltf::Material &material, TextureLoader &te
     {
         throw std::runtime_error("ior must be zero or at least 1");
     }
-    result.optical_ior = material.ior;
+    result.ior = material.ior;
     if (const auto &volume = material.volume)
     {
         const auto &c = volume->attenuationColor;
@@ -543,9 +543,7 @@ void GltfScene::add_spheres(std::span<const SphereSettings> additions)
             .base_color_factor = {static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z), 1},
             .metallic_factor = 0,
             .roughness_factor = sphere.type == PathSurface::Diffuse ? 1.0 : 0.0,
-            .path_surface = sphere.type,
-            .ior = sphere.ior,
-            .fuzz = sphere.fuzz});
+            .path = {sphere.type, sphere.ior, sphere.fuzz}});
         if (sphere.checker)
         {
             material.checker_texture = checker_textures_.size() + checkers.size();
@@ -661,9 +659,7 @@ void GltfScene::set_path_material(std::size_t gltf_index, PathSurface type, doub
         throw std::invalid_argument(std::format("Path material {} is not used in the loaded scene", gltf_index));
     }
     auto &mat = *materials_[gltf_index + 1];
-    mat.path_surface = type;
-    mat.ior = ior;
-    mat.fuzz = fuzz;
+    mat.path = {type, ior, fuzz};
 }
 
 void GltfScene::mark_sampling_target(std::uint32_t node_index)
@@ -835,7 +831,7 @@ SurfaceMaterial GltfScene::surface_material(const Triangle &face, Barycentrics w
             diffuse.color = component_product(diffuse.color, {texel.r, texel.g, texel.b});
         }
     }
-    return {color, emission, metallic, roughness, occlusion, transmission, mat.optical_ior, volume, diffuse};
+    return {color, emission, metallic, roughness, occlusion, transmission, mat.ior, volume, diffuse};
 }
 
 VolumeRay volume_ray(const SurfaceMaterial &material, const AffineTransform &transform, Vec3 to_eye, Vec3 normal)

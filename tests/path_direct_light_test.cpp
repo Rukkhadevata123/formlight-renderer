@@ -1,3 +1,5 @@
+#include "preview_test_support.hpp"
+
 import std;
 import formlight.preview;
 import formlight.scene_toml;
@@ -138,10 +140,10 @@ void check_room(SceneConfig config)
     for (const int x : {48, 143})
     {
         const PixelCoord pixel{x, 89};
-        const auto baseline = diagnose_pixel(direct, pixel);
-        compare_replay(baseline, diagnose_pixel(hybrid, pixel));
+        const auto baseline = test::diagnose_pixel(direct, pixel);
+        compare_replay(baseline, test::diagnose_pixel(hybrid, pixel));
         const auto gray = baseline.color;
-        const Vec3 gain = rgb(diagnose_pixel(indirect, pixel).color) - rgb(gray);
+        const Vec3 gain = rgb(test::diagnose_pixel(indirect, pixel).color) - rgb(gray);
         const double tint = x < config.render.extent.width / 2 ? gain.x - gain.y : gain.y - gain.x;
         if (!(gray.r > 0 && gray.r == gray.g && gray.g == gray.b && gain.z > 0 && tint > 0.025))
         {

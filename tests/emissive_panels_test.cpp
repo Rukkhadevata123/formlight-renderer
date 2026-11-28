@@ -16,7 +16,7 @@ void check_light_sum(SceneConfig config, const ScenePreview &preview)
     {
         settings.lights[0].enabled = first;
         settings.lights[1].enabled = second;
-        return render_preview(preview.scene, preview.view, prepare_render(config).lighting);
+        return PreviewRenderer{preview.scene, prepare_render(config).lighting}.render(preview.view);
     };
     const auto baseline = frame(false, false);
     const auto first = frame(true, false);
@@ -39,7 +39,8 @@ void check_light_sum(SceneConfig config, const ScenePreview &preview)
             }
         }
     }
-    const auto report = diagnose_pixel(preview.scene, preview.view, {38, 16}, prepare_render(config).lighting);
+    const auto report =
+        PreviewRenderer{preview.scene, prepare_render(config).lighting}.diagnose(preview.view, {38, 16});
     const auto &sample = report.samples.at(0);
     if (sample.lights.size() != 2 || sample.lights[0].direct.x <= 0 || sample.lights[1].direct.z <= 0 ||
         sample.sample_contribution(0, 0) != sample.lights[0].direct * 0.5 ||

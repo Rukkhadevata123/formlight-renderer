@@ -1,3 +1,5 @@
+#include "support/ray_reference.hpp"
+
 import std;
 import formlight.preview;
 import formlight.ray_query;
@@ -142,7 +144,7 @@ try
             {
                 // Sample the opaque block alone, including its interpolated shading normal.
                 const auto &stone = scene->instance(InstanceId{2});
-                const auto hit = intersect(ray, std::span{&stone, 1}, {0, std::numeric_limits<double>::infinity()});
+                const auto hit = test::intersect(ray, std::span{&stone, 1}, {0, std::numeric_limits<double>::infinity()});
                 if (!hit)
                 {
                     throw std::runtime_error("Expected the probe ray to hit the opaque block");

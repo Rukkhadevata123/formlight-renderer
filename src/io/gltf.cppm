@@ -59,6 +59,13 @@ export struct VolumeRay
 export [[nodiscard]] VolumeRay volume_ray(const SurfaceMaterial &material, const AffineTransform &transform,
                                           Vec3 to_eye, Vec3 normal);
 
+export struct PathMaterialOverride
+{
+    PathSurface type{PathSurface::Diffuse};
+    double ior{1.5};
+    double fuzz{};
+};
+
 export struct GltfMaterial
 {
     LinearColor base_color_factor{1, 1, 1, 1};
@@ -73,7 +80,7 @@ export struct GltfMaterial
     std::optional<TextureBinding> transmission_texture{};
     DiffuseTransmission diffuse_transmission{};
     std::optional<TextureBinding> diffuse_transmission_texture{}, diffuse_transmission_color_texture{};
-    double optical_ior{1.5};
+    double ior{1.5};
     MaterialVolume volume{};
     std::optional<TextureBinding> thickness_texture{};
     LinearColor emission_multiplier{};
@@ -81,9 +88,7 @@ export struct GltfMaterial
     AlphaMode alpha_mode{AlphaMode::Opaque};
     float alpha_cutoff{0.5f};
     bool double_sided{};
-    PathSurface path_surface{PathSurface::Diffuse};
-    double ior{1.5};
-    double fuzz{};
+    PathMaterialOverride path{};
     std::optional<std::size_t> marble_texture{};
     std::optional<std::size_t> checker_texture{};
 

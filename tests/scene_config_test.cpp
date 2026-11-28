@@ -1,3 +1,5 @@
+#include "preview_test_support.hpp"
+
 #include <oneapi/tbb/task_arena.h>
 
 import std;
@@ -41,7 +43,7 @@ void round_trip(const std::filesystem::path &source, const std::filesystem::path
     config.lighting->lights.push_back({.type = LightKind::Directional, .pcf = true, .color = {0.1, 0.6, 1}});
 
     // Change worker counts across the round trip; fixed samples must give identical linear pixels.
-    const auto before = oneapi::tbb::task_arena{1}.execute([&] { return render_scene(prepare_render(config)); });
+    const auto before = oneapi::tbb::task_arena{1}.execute([&] { return test::render_scene(prepare_render(config)); });
     config.display = {.exposure_ev = -2};
     constexpr LinearColor highlights{8, 16, 2};
     if (DisplayTransform{config.display}.rgb8(highlights) != std::array<std::uint8_t, 3>{255, 255, 188})
@@ -77,7 +79,7 @@ void round_trip(const std::filesystem::path &source, const std::filesystem::path
     {
         throw std::runtime_error("Save As lost the asset reference, camera, or full-width seed");
     }
-    const auto after = oneapi::tbb::task_arena{4}.execute([&] { return render_scene(prepare_render(loaded)); });
+    const auto after = oneapi::tbb::task_arena{4}.execute([&] { return test::render_scene(prepare_render(loaded)); });
     if (after.extent().width != before.extent().width || after.extent().height != before.extent().height)
     {
         throw std::runtime_error("Image extent changed after Save As");
@@ -149,7 +151,7 @@ void check_sphere_scene(const std::filesystem::path &destination)
     {
         throw std::runtime_error("Sphere-only scene changed during TOML round trip");
     }
-    const auto report = diagnose_pixel(prepare_render(loaded), {0, 0});
+    const auto report = test::diagnose_pixel(prepare_render(loaded), {0, 0});
     const auto &point = report.samples.at(0).surface.value().hit.surface;
     if (std::get<SphereCoordinates>(point.coordinates).index != 0)
     {

@@ -96,6 +96,7 @@ export class ViewerDocument
                 // Keep unapplied edits in the inspector. The image was rendered with applied values.
                 opening_->render_settings() = active_->render_settings();
                 opening_->lens_settings() = active_->lens_settings();
+                opening_->shutter_settings() = active_->shutter_settings();
                 opening_->light_settings() = active_->light_settings();
                 active_ = std::move(opening_);
                 scene_file_.reset();

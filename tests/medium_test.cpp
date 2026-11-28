@@ -1,3 +1,5 @@
+#include "preview_test_support.hpp"
+
 import std;
 import formlight.preview;
 import formlight.scene_toml;
@@ -83,7 +85,7 @@ void check_scattering(SceneConfig config)
     config.render.max_bounces = 1;
     auto &albedo = config.scene.media.front().scattering_albedo;
     albedo = {0, 0.5, 1};
-    const auto color = render_scene(prepare_render(config))[0, 0];
+    const auto color = test::render_scene(prepare_render(config))[0, 0];
     const double ballistic = std::exp(-1.0);
     const double scattered = one_scatter_escape();
     std::println("One bounce RGB: {:.5f}, {:.5f}, {:.5f}; reference {:.5f}, {:.5f}, {:.5f}", color.r, color.g, color.b,
@@ -96,7 +98,7 @@ void check_scattering(SceneConfig config)
 
     albedo = {1, 1, 1};
     config.render.max_bounces = 32;
-    const auto white = render_scene(prepare_render(config))[0, 0];
+    const auto white = test::render_scene(prepare_render(config))[0, 0];
     std::println("Conservative medium in white environment: {:.6f}, {:.6f}, {:.6f}", white.r, white.g, white.b);
     if (white.r < 0.9999f || white.r > 1 || white.r != white.g || white.g != white.b)
     {
@@ -122,7 +124,7 @@ void check_blue_glass_and_fog(SceneConfig config)
 {
     config.render.path_samples = 8192;
     const PixelCoord center{config.render.extent.width / 2, config.render.extent.height / 2};
-    const auto report = diagnose_pixel(prepare_render(config), center);
+    const auto report = test::diagnose_pixel(prepare_render(config), center);
     std::size_t fog_hits = 0;
     for (const auto &sample : report.samples)
     {
@@ -202,9 +204,9 @@ void check_primary(SceneConfig config)
     config.render.extent = {1, 1};
     config.render.path_samples = 32768;
     const auto request = prepare_render(config);
-    const auto report = diagnose_pixel(request, {0, 0});
+    const auto report = test::diagnose_pixel(request, {0, 0});
     const auto expected = std::exp(-1.0);
-    if (report.samples.size() != config.render.path_samples || report.color.r != render_scene(request)[0, 0].r)
+    if (report.samples.size() != config.render.path_samples || report.color.r != test::render_scene(request)[0, 0].r)
     {
         throw std::runtime_error("Primary medium samples or pixel replay differ from the frame");
     }
@@ -235,12 +237,12 @@ void check_primary(SceneConfig config)
     // The mirror is in front of the medium. A reflected ray crosses only the medium behind the camera.
     config.scene.spheres = {{.shape = {{0, 0, -2}, 0.5}, .type = PathSurface::Mirror}};
     config.render.max_bounces = 1;
-    if (render_scene(prepare_render(config))[0, 0].r != 1)
+    if (test::render_scene(prepare_render(config))[0, 0].r != 1)
     {
         throw std::runtime_error("An absorber behind the nearest surface extinguished the primary ray");
     }
     config.scene.media.front().boundary.center = {0, 0, 5};
-    const double reflected = render_scene(prepare_render(config))[0, 0].r;
+    const double reflected = test::render_scene(prepare_render(config))[0, 0].r;
     std::println("Reflected-ray transmittance: {:.5f}, expected {:.5f}", reflected, expected);
     if (std::abs(reflected - expected) > 0.015)
     {

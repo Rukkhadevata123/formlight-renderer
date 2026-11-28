@@ -1,3 +1,5 @@
+#include "support/ray_reference.hpp"
+
 import std;
 import formlight.preview;
 import formlight.ray_query;
@@ -17,15 +19,15 @@ try
     const auto preview = load_preview(prepare_render(config));
     const auto &scene = preview.scene;
     const auto accept = scene.solid_filter();
-    const TriangleBvh bvh{scene.instances(), accept};
+    const SurfaceBvh bvh{scene.instances(), {}, accept};
 
     // Cross the panel at t=1 through a hole. The front face of the block lies at t=1.45.
     const Ray ray{{-0.4, 1.2, 1}, {0, 0, -1}};
-    const auto nearest = bvh.intersect(ray, {0, 2});
-    const auto reference = intersect(ray, scene.instances(), {0, 2}, accept);
+    const auto nearest = bvh.intersect_surface(ray, {0, 2});
+    const auto reference = test::intersect(ray, scene.instances(), {0, 2}, accept);
     if (!nearest || !reference || nearest->surface.id != reference->surface.id ||
         nearest->surface.id.instance != InstanceId{1} || bvh.occluded(ray, {0, 1.25}) ||
-        occluded(ray, scene.instances(), {0, 1.25}, accept) || !bvh.occluded(ray, {0, 2}))
+        test::occluded(ray, scene.instances(), {0, 1.25}, accept) || !bvh.occluded(ray, {0, 2}))
     {
         throw std::runtime_error("The panel hole hid the block or occluded a ray ending before it");
     }

@@ -1,3 +1,5 @@
+#include "support/ray_reference.hpp"
+
 import std;
 import formlight.raster;
 import formlight.ray_query;
@@ -104,7 +106,7 @@ bool compare_triangle(const PinholeCamera &camera, const MeshInstance &instance,
             const auto point = pixel_center(column, row);
             const auto &raster = pixels[row * extent.width + column];
             const auto ray = camera.ray_for_sample(point);
-            const auto hit = intersect(ray, scene, {0, std::numeric_limits<double>::infinity()});
+            const auto hit = test::intersect(ray, scene, {0, std::numeric_limits<double>::infinity()});
             const double depth = hit ? camera.to_view(ray.at(hit->t)).depth : 0.0;
             const bool ray_visible = hit && range.contains(depth);
             coverage[row * extent.width + column] = {raster.has_value(), ray_visible};
@@ -187,8 +189,8 @@ bool check_shadow_ray_interval()
         const std::array sheets{MeshInstance{InstanceId{0}, mesh, {axes, position}},
                                 MeshInstance{InstanceId{1}, mesh, {axes, position - Vec3{0, 0, gap}}}};
         const Ray ray = SurfaceRayOrigin{sheets.front(), mesh.front(), {0.25, 0.25, 0.5}}.along({0, 0, -1});
-        const TriangleBvh bvh{sheets};
-        const auto hit = intersect(ray, sheets, {0, 2 * gap});
+        const SurfaceBvh bvh{sheets};
+        const auto hit = test::intersect(ray, sheets, {0, 2 * gap});
         if (!(ray.origin.z < position.z && hit && hit->surface.id.instance == sheets.back().id &&
               bvh.occluded(ray, {0, 2 * gap}) && !bvh.occluded(ray, {0, hit->t}) &&
               !bvh.occluded(ray, {hit->t, 2 * gap})))
@@ -211,24 +213,24 @@ bool check_bvh_against_brute_force()
     {
         scene[i] = {InstanceId{8 - i}, mesh, {Basis3{}, {2.0 * i - 7, 0, 0}}};
     }
-    const TriangleBvh bvh{scene};
+    const SurfaceBvh bvh{scene};
     for (int x = -9; x <= 9; ++x)
     {
         for (double y : {-1.0, 0.0, 1.0})
         {
             const Ray ray{{static_cast<double>(x), y, 1}, {-0.0, 0, -1}};
             constexpr RayInterval segment{0, 2};
-            const auto expected = intersect(ray, scene, segment);
-            const auto actual = bvh.intersect(ray, segment);
+            const auto expected = test::intersect(ray, scene, segment);
+            const auto actual = bvh.intersect_surface(ray, segment);
             if (actual.has_value() != expected.has_value() ||
-                bvh.occluded(ray, segment) != occluded(ray, scene, segment))
+                bvh.occluded(ray, segment) != test::occluded(ray, scene, segment))
             {
                 std::cerr << std::format("BVH visibility differs at ({}, {})\n", x, y);
                 return false;
             }
             if (actual)
             {
-                const auto &a = actual->surface.weights, &b = expected->surface.weights;
+                const auto &a = actual->surface.triangle().weights, &b = expected->surface.weights;
                 if (actual->t != expected->t || actual->surface.id != expected->surface.id ||
                     std::tie(a.a, a.b, a.c) != std::tie(b.a, b.b, b.c))
                 {
@@ -306,7 +308,7 @@ bool check_ground_and_panel()
                 }
                 const auto &pixel = buffer[row, column];
                 const auto ray = camera.ray_for_sample(point);
-                const auto hit = intersect(ray, scene, {0.0, std::numeric_limits<double>::infinity()});
+                const auto hit = test::intersect(ray, scene, {0.0, std::numeric_limits<double>::infinity()});
                 if (!pixel || pixel->surface.id != expected || !hit ||
                     !(hit->surface.id == expected || (on_seam && hit->surface.id == SurfaceId{floor, lower})) ||
                     !(std::abs(pixel->view_depth - camera.to_view(ray.at(hit->t)).depth) <= tolerance))
@@ -328,7 +330,7 @@ bool check_ground_and_panel()
         }
         const auto ray = camera.ray_for_sample(pixel_center(40, 15));
         const RayInterval behind_panel{2.75 / -ray.direction.y, std::numeric_limits<double>::infinity()};
-        const auto ground = intersect(ray, scene, behind_panel);
+        const auto ground = test::intersect(ray, scene, behind_panel);
         if (!ground || ground->surface.id != SurfaceId{floor, upper})
         {
             std::cerr << "The ray interval behind the panel must still hit the ground\n";

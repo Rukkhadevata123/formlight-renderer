@@ -51,7 +51,7 @@ void check_picks(const GltfScene &scene)
     const PinholeCamera camera{{{0, 0, 9}, {0, 0, 0}, {0, 1, 0}, std::numbers::pi / 3}, {256, 192}};
     const auto view = clip_to_bounds(camera, world_bounds(scene.instances()));
     const PreviewRenderer renderer{scene};
-    const TriangleBvh bvh{scene.instances()};
+    const SurfaceBvh bvh{scene.instances()};
     for (const auto &[id, vertices] : expected)
     {
         // Choose the pixel from the analytical coordinates, independently of the imported transform.
@@ -61,7 +61,7 @@ void check_picks(const GltfScene &scene)
         const auto pick = renderer.diagnose(view, pixel);
         const auto &sample = pick.samples.at(0);
         const auto ray = camera.ray_for_sample(pixel_center(pixel.x, pixel.y));
-        const auto hit = bvh.intersect(ray, {0, std::numeric_limits<double>::infinity()});
+        const auto hit = bvh.intersect_surface(ray, {0, std::numeric_limits<double>::infinity()});
         const SurfaceId target{id, PrimitiveId{0}};
         if (!sample.surface || sample.surface->hit.surface.id != target || !hit || hit->surface.id != target)
         {

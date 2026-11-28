@@ -58,8 +58,9 @@ void check_material(SceneConfig config)
         for (std::uint64_t seed : {7u, 91u})
         {
             std::optional<PathHit> hit;
-            const auto color = integrator.radiance(ray, {0, 8}, &hit, 0, AreaLightPattern::Center, {},
-                                                   {.max_bounces = 1, .seed = seed});
+            const auto color = integrator.radiance(
+                ray, {0, 8}, {.sampling = {.max_bounces = 1, .seed = seed}, .pattern = AreaLightPattern::Center},
+                {&hit});
             const auto base = hit.value().material.base_color;
             near(base.r, 0.22386819955145826, 1e-7, "moving reference-pose marble");
             near(color.r, base.r, 0, "diffuse bounce");

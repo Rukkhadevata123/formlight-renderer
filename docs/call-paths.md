@@ -63,7 +63,7 @@ PreviewRenderer::render
    │  └─ Layer（透射 / BLEND）：piece.for_each_hit → 收集实体前的片元到 LayerRows
    ├─ oneTBB 按行并行着色：
    │  ├─ shade → surface_material / shading_normal → shade_light
-   │  │  ├─ 方向光：raster 查 DirectionalShadowMap（含 PCF）；hybrid 查 TriangleBvh
+   │  │  ├─ 方向光：raster 查 DirectionalShadowMap（含 PCF）；hybrid 查 SurfaceBvh
    │  │  ├─ 点光源：距离衰减 + 射线遮挡
    │  │  └─ 矩形灯：AreaLighting::evaluate
    │  └─ composite_layers / composite_spatial_layers（后者分轮读取已完成的背景层）
@@ -76,7 +76,7 @@ PreviewRenderer::render
   - 粗糙或有厚度的玻璃走 `composite_spatial_layers` 分轮着色，每轮读完上一轮背景后再发布新的颜色与深度，其中 `volume_ray` 按 IOR 与节点变换计算折射位移，`TransmissionBackdrop::filtered` 在投影位置做空间滤波采样；
   - 拾取时重放完全相同的采样网格，普通场景沿用单像素的 `diagnose_sample`。[帧合成与诊断](../src/preview/compositing.cpp) · [着色与光照](../src/preview/shading.cpp)
 - **矩形灯与玻璃彩色阴影**：
-  - 在色溢房间中，`hybrid` 与 `path` 在 `AreaLighting::evaluate` 会合，经 `sample_area_light → integrate_rectangle_samples → evaluate_finite_light_sample` 逐个求值 Halton 灯面点；`SurfaceRayOrigin::to` 偏移起点并将灯面点落在参数 `t = 1` 处（整图调 `occluded`，诊断调 `intersect_surface` 报告遮挡图元）。
+  - 在色溢房间中，`hybrid` 与 `path` 在 `AreaLighting::evaluate` 会合，经 `integrate_rectangle_samples → evaluate_finite_light_sample` 逐个求值 Halton 灯面点；`SurfaceRayOrigin::to` 偏移起点并将灯面点落在参数 `t = 1` 处（整图调 `occluded`，诊断调 `intersect_surface` 报告遮挡图元）。
   - 场景含透射材质时，混合模式的 `trace_shadow` 通过 `ordered_hits` 沿线段有序遍历交点，逐层调用 `GltfScene::shadow_transmission` 累乘 RGB 透过率；光栅模式的方向光阴影图也复用同一回调。[矩形灯与遮挡查询](../src/lighting/direct_lighting.cppm) · [阴影图](../src/raster/shadow_map.cppm)
 
 ### 独立入口：可编程自定义 Shader

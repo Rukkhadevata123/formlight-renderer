@@ -151,8 +151,9 @@ LinearColor PreviewRenderer::trace_camera_ray(const PreviewView &view, const Ray
                                std::nextafter((view.depth.far_depth - origin_depth) / depth_per_unit,
                                               std::numeric_limits<double>::infinity())};
     std::optional<PathHit> first;
-    const auto color = path_->accumulate(ray, interval, sum, first_sample, sampling, path_key, view.area_light_pattern,
-                                         stop, record ? &first : nullptr, record ? &record->medium : nullptr);
+    const auto color =
+        path_->accumulate(ray, interval, sum, first_sample, {sampling, path_key, view.area_light_pattern, stop},
+                          {record ? &first : nullptr, record ? &record->medium : nullptr});
     if (record && first)
     {
         const auto &hit = first->intersection;
@@ -167,9 +168,9 @@ LinearColor PreviewRenderer::trace_camera_ray(const PreviewView &view, const Ray
                                             {},
                                             first->shading_normal};
         const auto &material = scene_.material(material_index);
-        if (material.path_surface == PathSurface::Metal)
+        if (material.path.type == PathSurface::Metal)
         {
-            record->surface->metal_fuzz = material.fuzz;
+            record->surface->metal_fuzz = material.path.fuzz;
         }
         record->lights = std::move(first->lights);
         record->bounce_radiance = first->bounce_radiance;

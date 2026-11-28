@@ -27,7 +27,7 @@ void check_cluster(const ScenePreview &preview)
     const auto slot = spheres.front().material_index;
     const auto &material = preview.scene.material(slot);
     const auto color = material.base_color_factor;
-    if (material.path_surface != PathSurface::Diffuse || material.metallic_factor != 0 || color.r != 0.73f ||
+    if (material.path.type != PathSurface::Diffuse || material.metallic_factor != 0 || color.r != 0.73f ||
         color.g != color.r || color.b != color.r)
     {
         throw std::runtime_error("Expected neutral diffuse cluster material");

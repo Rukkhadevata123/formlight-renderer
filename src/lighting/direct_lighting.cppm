@@ -107,13 +107,13 @@ export [[nodiscard]] LightSample evaluate_light_sample(const MetallicRoughnessBr
 }
 
 export [[nodiscard]] ShadowResult trace_shadow(const SurfaceBvh &blockers, const Ray &ray, RayInterval interval,
-                                               bool identify_blocker, const ShadowTransmission &transmission = {})
+                                               bool identify_blocker, const ShadowTransmission *transmission = nullptr)
 {
     if (blockers.empty())
     {
         return {ShadowState::Disabled};
     }
-    if (transmission)
+    if (transmission && *transmission)
     {
         const Vec3 toward_light = unit_vector(ray.direction, "Invalid shadow direction");
         Vec3 passed{1, 1, 1};
@@ -123,7 +123,7 @@ export [[nodiscard]] ShadowResult trace_shadow(const SurfaceBvh &blockers, const
             Vec3 through{};
             if (const auto *triangle = std::get_if<TriangleCoordinates>(&hit.surface.coordinates))
             {
-                through = transmission(hit.surface.triangle(), toward_light);
+                through = (*transmission)(hit.surface.triangle(), toward_light);
                 if (through == Vec3{1, 1, 1})
                 {
                     continue;
@@ -163,7 +163,7 @@ export [[nodiscard]] ShadowResult trace_shadow(const SurfaceBvh &blockers, const
 export [[nodiscard]] LightSample evaluate_finite_light_sample(const MetallicRoughnessBrdf &brdf, IncidentLight incident,
                                                               const SurfaceRayOrigin &receiver, Vec3 endpoint,
                                                               const SurfaceBvh *blockers, bool identify_blocker,
-                                                              const ShadowTransmission &transmission = {})
+                                                              const ShadowTransmission *transmission = nullptr)
 {
     const auto visibility = [&]
     {
@@ -221,32 +221,15 @@ export [[nodiscard]] Vec3 integrate_rectangle_samples(const RectangleLight &ligh
     return sum / count;
 }
 
-export [[nodiscard]] Vec3 sample_area_light(const RectangleLight &light, const SurfaceRayOrigin &receiver,
-                                            const MetallicRoughnessBrdf &brdf, LightSampling sampling,
-                                            std::uint64_t pixel, const SurfaceBvh *blockers,
-                                            AreaLightPattern pattern = AreaLightPattern::ShiftedHalton,
-                                            std::vector<LightSample> *record = nullptr,
-                                            const std::stop_token &stop = {},
-                                            std::span<const HomogeneousMedium> media = {},
-                                            const ShadowTransmission &transmission = {})
+export struct DirectLightContext
 {
-    const auto evaluate = [&](Vec3 sample)
-    {
-        const auto incident = light.incident(receiver.position(), sample);
-        auto evaluated =
-            evaluate_finite_light_sample(brdf, incident, receiver, sample, blockers, record != nullptr, transmission);
-        if (!media.empty() && evaluated.direct != Vec3{})
-        {
-            evaluated.direct = evaluated.direct * medium_transmittance(media, receiver.to(sample), {0, 1});
-        }
-        if (record)
-        {
-            record->push_back(evaluated);
-        }
-        return evaluated.direct;
-    };
-    return integrate_rectangle_samples(light, sampling, pixel, pattern, stop, evaluate);
-}
+    std::uint64_t pixel{};
+    AreaLightPattern pattern{AreaLightPattern::ShiftedHalton};
+    std::stop_token stop{};
+    const SurfaceBvh *blockers{};
+    std::span<const HomogeneousMedium> media{};
+    const ShadowTransmission *transmission{};
+};
 
 export struct AreaLighting
 {
@@ -255,18 +238,30 @@ export struct AreaLighting
     bool shadows{true};
 
     [[nodiscard]] Vec3 evaluate(const SurfaceRayOrigin &receiver, const MetallicRoughnessBrdf &brdf,
-                                std::uint64_t pixel, const SurfaceBvh *blockers, AreaLightPattern pattern,
-                                DiagnosticLight *record, std::stop_token stop,
-                                std::span<const HomogeneousMedium> media = {},
-                                const ShadowTransmission &transmission = {}) const
+                                const DirectLightContext &context, DiagnosticLight *record = nullptr) const
     {
         if (record)
         {
             record->kind = LightKind::Rectangle;
             record->sampling_seed = sampling.seed;
         }
-        return sample_area_light(light, receiver, brdf, sampling, pixel, shadows ? blockers : nullptr, pattern,
-                                 record ? &record->samples : nullptr, stop, media, transmission);
+        const auto evaluate = [&](Vec3 sample)
+        {
+            const auto incident = light.incident(receiver.position(), sample);
+            auto evaluated =
+                evaluate_finite_light_sample(brdf, incident, receiver, sample, shadows ? context.blockers : nullptr,
+                                             record != nullptr, context.transmission);
+            if (!context.media.empty() && evaluated.direct != Vec3{})
+            {
+                evaluated.direct = evaluated.direct * medium_transmittance(context.media, receiver.to(sample), {0, 1});
+            }
+            if (record)
+            {
+                record->samples.push_back(evaluated);
+            }
+            return evaluated.direct;
+        };
+        return integrate_rectangle_samples(light, sampling, context.pixel, context.pattern, context.stop, evaluate);
     }
 };
 } // namespace formlight

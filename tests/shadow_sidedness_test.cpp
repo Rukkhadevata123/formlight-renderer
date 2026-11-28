@@ -1,3 +1,5 @@
+#include "support/ray_reference.hpp"
+
 import std;
 import formlight.preview;
 import formlight.ray_query;
@@ -70,8 +72,8 @@ void check_shadows(const std::filesystem::path &model, double side)
                 const bool blocked = (side > 0 || double_sided) && (!masked || x > 0);
                 const auto label = std::format("panel {}, local x {}, light z {}", id, x, lamp.z);
                 const Ray ray{receiver, toward_light};
-                const auto nearest = intersect(ray, panels, {0, 10}, coverage, ray_culling);
-                if (occluded(ray, panels, {0, 10}, coverage, ray_culling) != blocked ||
+                const auto nearest = test::intersect(ray, panels, {0, 10}, coverage, ray_culling);
+                if (test::occluded(ray, panels, {0, 10}, coverage, ray_culling) != blocked ||
                     nearest.has_value() != blocked || (nearest && nearest->surface.id.instance != panel.id))
                 {
                     throw std::runtime_error(label + ": incorrect brute-force blocker");

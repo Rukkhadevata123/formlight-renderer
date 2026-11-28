@@ -21,8 +21,8 @@ void check_samples(const std::filesystem::path &texture)
         const Vec3 center = sphere.shape.center_at(0.75);
         const Ray ray = inside ? Ray{center, normal, 0.75} : Ray{center + normal * 4, normal * -1, 0.75};
         std::optional<PathHit> hit;
-        const auto outgoing =
-            integrator.radiance(ray, {0, 10}, &hit, 0, AreaLightPattern::Center, {}, {.max_bounces = 1});
+        const auto outgoing = integrator.radiance(
+            ray, {0, 10}, {.sampling = {.max_bounces = 1}, .pattern = AreaLightPattern::Center}, {&hit});
         const auto &base = hit.value().material.base_color;
         const auto matches = [&](LinearColor c)
         { return std::abs(c.r - 0.5 * red) < 1e-6 && std::abs(c.g - green) < 1e-6 && std::abs(c.b - dark) < 1e-6; };

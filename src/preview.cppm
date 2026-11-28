@@ -87,15 +87,6 @@ export [[nodiscard]] PreviewView frame_bounds(Bounds3 bounds, Bounds3 subject, I
     return clip_to_bounds(camera, bounds);
 }
 
-export [[nodiscard]] PreviewView frame_scene(const GltfScene &scene, ImageExtent extent,
-                                             std::optional<Bounds3> subject = {},
-                                             double fov = CameraSettings{}.vertical_fov_degrees *
-                                                          (std::numbers::pi / 180))
-{
-    const auto bounds = scene.bounds();
-    return frame_bounds(bounds, subject.value_or(bounds), extent, fov);
-}
-
 export struct DiagnosticHit
 {
     SurfacePoint surface;
@@ -179,19 +170,18 @@ export class PreviewRenderer
     [[nodiscard]] LinearColor shade(const RasterHit &hit, PixelCoord pixel, const PreviewView &view, LinearColor behind,
                                     const std::stop_token &stop, SampleDiagnostic *record = nullptr,
                                     const TransmissionBackdrop *backdrop = nullptr) const;
-    [[nodiscard]] Vec3 shade_light(std::size_t index, const MetallicRoughnessBrdf &brdf, const MeshInstance &instance,
-                                   const Triangle &face, Barycentrics weights, std::uint64_t pixel,
-                                   AreaLightPattern pattern, std::stop_token stop, DiagnosticLight *record) const;
+    [[nodiscard]] Vec3 shade_light(std::size_t index, const MetallicRoughnessBrdf &brdf,
+                                   const SurfaceRayOrigin &receiver, const DirectLightContext &context,
+                                   DiagnosticLight *record) const;
     [[nodiscard]] ShadowResult directional_shadow(const DirectionalLighting &light, const DirectionalShadowMap *map,
-                                                  const MeshInstance &instance, const Triangle &face,
-                                                  Barycentrics weights, bool identify_blocker) const;
+                                                  const SurfaceRayOrigin &receiver, bool identify_blocker) const;
     const GltfScene &scene_;
     SurfaceFilter solid_filter_;
     ShadowTransmission shadow_transmission_;
     bool spatial_transmission_;
     std::optional<PreviewLighting> lighting_;
     std::vector<std::shared_ptr<const DirectionalShadowMap>> shadow_maps_;
-    std::shared_ptr<const TriangleBvh> blockers_;
+    std::shared_ptr<const SurfaceBvh> blockers_;
     std::optional<PathIntegrator> path_;
 };
 
@@ -214,19 +204,6 @@ export class PathFrame
     std::uint32_t completed_{};
     std::shared_ptr<const std::vector<RayRadianceSum>> sums_;
 };
-
-export [[nodiscard]] ColorImage render_preview(const GltfScene &scene, const PreviewView &view,
-                                               std::optional<PreviewLighting> lighting = std::nullopt,
-                                               std::stop_token stop = {})
-{
-    return PreviewRenderer{scene, std::move(lighting)}.render(view, stop);
-}
-export [[nodiscard]] PixelDiagnostic diagnose_pixel(const GltfScene &scene, const PreviewView &view, PixelCoord pixel,
-                                                    std::optional<PreviewLighting> lighting = std::nullopt,
-                                                    std::stop_token stop = {})
-{
-    return PreviewRenderer{scene, std::move(lighting)}.diagnose(view, pixel, stop);
-}
 
 export struct ScenePreview
 {
@@ -288,15 +265,4 @@ export [[nodiscard]] ScenePreview load_preview(const RenderRequest &request)
     return prepare_preview(load_render_scene(request, false), request);
 }
 
-export [[nodiscard]] ColorImage render_scene(const RenderRequest &request)
-{
-    const auto preview = load_preview(request);
-    return PreviewRenderer{preview.scene, request.lighting, request.mode}.render(preview.view);
-}
-
-export [[nodiscard]] PixelDiagnostic diagnose_pixel(const RenderRequest &request, PixelCoord pixel)
-{
-    const auto preview = load_preview(request);
-    return PreviewRenderer{preview.scene, request.lighting, request.mode}.diagnose(preview.view, pixel);
-}
 } // namespace formlight

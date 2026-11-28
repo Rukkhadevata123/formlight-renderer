@@ -16,7 +16,6 @@ export class DirectionalShadowMap
                          const SurfaceFilter &accept = {}, const FaceCulling &culling = {},
                          const ShadowTransmission &transmission = {});
     [[nodiscard]] Vec3 transmittance(Vec3 world, Vec3 geometric_normal, bool pcf) const noexcept;
-    [[nodiscard]] double visibility(Vec3 world, Vec3 geometric_normal, bool pcf) const noexcept;
 
   private:
     static constexpr int resolution = 1024;
@@ -178,9 +177,4 @@ Vec3 DirectionalShadowMap::transmittance(Vec3 world, Vec3 geometric_normal, bool
     return visible / 9.0;
 }
 
-double DirectionalShadowMap::visibility(Vec3 world, Vec3 geometric_normal, bool pcf) const noexcept
-{
-    const auto rgb = transmittance(world, geometric_normal, pcf);
-    return std::max({rgb.x, rgb.y, rgb.z});
-}
 } // namespace formlight

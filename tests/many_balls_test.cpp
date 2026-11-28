@@ -1,3 +1,5 @@
+#include "preview_test_support.hpp"
+
 import std;
 import formlight.preview;
 import formlight.scene_toml;
@@ -72,7 +74,7 @@ void check_layout(SceneConfig config)
         const auto &hit = probe.samples.front().surface.value();
         const auto index = std::get<SphereCoordinates>(hit.hit.surface.coordinates).index;
         if (hit.hit.view_depth != 2 ||
-            preview.scene.material(preview.scene.spheres()[index].material_index).path_surface != material)
+            preview.scene.material(preview.scene.spheres()[index].material_index).path.type != material)
         {
             throw std::runtime_error("Large sphere depth or material differs at its top pole");
         }
@@ -92,7 +94,7 @@ void check_environment()
     {
         config.scene.spheres.front().type = type;
         const auto request = prepare_render(config);
-        const auto frame = render_scene(request);
+        const auto frame = test::render_scene(request);
         const auto sky = frame[0, 0], reflected = frame[0, 1];
         if (Vec3{sky.r, sky.g, sky.b} != config.scene.environment ||
             Vec3{reflected.r, reflected.g, reflected.b} != Vec3{0.375, 0.125, 0.75})

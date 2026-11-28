@@ -20,9 +20,9 @@ void check_composition(const ScenePreview &preview)
     { return preview.scene.material(subjects[i].material_index); };
     const auto &blue = preview.scene.media[0];
     const auto &fog = preview.scene.media[1];
-    if (subjects[0].shape.center_at(1) != Vec3{430, 400, 200} || material(1).path_surface != PathSurface::Dielectric ||
-        material(2).path_surface != PathSurface::Metal || material(2).fuzz != 1 ||
-        material(3).path_surface != PathSurface::Dielectric || subjects[3].shape.center != blue.boundary.center ||
+    if (subjects[0].shape.center_at(1) != Vec3{430, 400, 200} || material(1).path.type != PathSurface::Dielectric ||
+        material(2).path.type != PathSurface::Metal || material(2).path.fuzz != 1 ||
+        material(3).path.type != PathSurface::Dielectric || subjects[3].shape.center != blue.boundary.center ||
         subjects[3].shape.radius != blue.boundary.radius || blue.scattering_albedo != Vec3{0.2, 0.4, 0.9} ||
         blue.extinction != 0.2 || fog.boundary.radius != 5000 || fog.extinction != 0.0001 ||
         !material(4).base_color_texture || !material(5).marble_texture)
@@ -83,7 +83,8 @@ void check_lamp(ScenePreview &preview)
     {
         const PathIntegrator foggy{preview.scene};
         // Nothing lies on the 100-unit primary segment. Light must scatter in from the emissive triangles.
-        const double scattered = foggy.radiance(horizontal, {0, 100}, nullptr, 0, pattern, {}, single_scatter).r;
+        const double scattered =
+            foggy.radiance(horizontal, {0, 100}, {.sampling = single_scatter, .pattern = pattern}).r;
         const double upper = 7 * -std::expm1(-0.0001 * 100);
         if (!(scattered > 0.01 && scattered < upper))
         {
@@ -94,14 +95,14 @@ void check_lamp(ScenePreview &preview)
     preview.scene.media.clear();
     const PathIntegrator clear{preview.scene};
     if (clear.radiance(front, {0, 2}).r != 7 || clear.radiance(back, {0, 2}).r != 0 ||
-        clear.radiance(horizontal, {0, 100}, nullptr, 0, pattern, {}, single_scatter).r != 0)
+        clear.radiance(horizontal, {0, 100}, {.sampling = single_scatter, .pattern = pattern}).r != 0)
     {
         throw std::runtime_error("One-sided lamp or clear-air control differs from expected radiance");
     }
     const Vec3 center{260, 150, 45};
     const Vec3 normal = unit_vector(Vec3{273, 554, 279.5} - center, "Invalid lamp direction");
     const Ray glass{center + normal * 55, normal * -1};
-    const auto reflected = clear.radiance(glass, {0, 20}, nullptr, 0, pattern, {}, single_scatter).r;
+    const auto reflected = clear.radiance(glass, {0, 20}, {.sampling = single_scatter, .pattern = pattern}).r;
     // At normal incidence 4% reflect into the lamp. Transmission reaches the unlit far interface at depth one.
     std::println("Glass probe, one bounce: {:.5f}, expected 0.28", reflected);
     if (std::abs(reflected - 0.28) > 0.026)

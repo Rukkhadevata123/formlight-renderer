@@ -1,3 +1,5 @@
+#include "support/ray_reference.hpp"
+
 import std;
 import formlight.shader;
 import formlight.ray_query;
@@ -54,7 +56,7 @@ void check_draw_order(const PinholeCamera &camera, std::span<const MeshInstance>
         for (int x = 0; x < width; ++x)
         {
             const auto ray = camera.ray_for_sample(pixel_center(x, y));
-            const auto hit = intersect(ray, std::span{&reference, 1}, {0, std::numeric_limits<double>::infinity()});
+            const auto hit = test::intersect(ray, std::span{&reference, 1}, {0, std::numeric_limits<double>::infinity()});
             LinearColor expected = backing;
             bool inside_cut = false;
             if (hit)

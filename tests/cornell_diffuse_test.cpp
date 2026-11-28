@@ -1,3 +1,5 @@
+#include "preview_test_support.hpp"
+
 import std;
 import formlight.preview;
 import formlight.scene_toml;
@@ -120,8 +122,8 @@ try
     small.render.ssaa = 2;
     const auto small_request = prepare_render(small);
     const PixelCoord pixel{10, 15};
-    const auto frame = render_scene(small_request);
-    const auto report = diagnose_pixel(small_request, pixel);
+    const auto frame = test::render_scene(small_request);
+    const auto report = test::diagnose_pixel(small_request, pixel);
     if (report.samples.size() != 4 || rgb(frame[pixel.y, pixel.x]) != rgb(report.color) ||
         !report.samples.front().bounce_radiance || report.color.r <= 0)
     {

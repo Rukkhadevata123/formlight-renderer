@@ -19,6 +19,20 @@ export struct PathHit
     std::optional<Vec3> bounce_radiance{};
 };
 
+export struct PathTraceOptions
+{
+    PathSampling sampling{};
+    std::uint64_t pixel{};
+    AreaLightPattern pattern{AreaLightPattern::ShiftedHalton};
+    std::stop_token stop{};
+};
+
+export struct PathTraceDiagnostics
+{
+    std::optional<PathHit> *hit{};
+    std::optional<MediumHit> *medium{};
+};
+
 // For a fixed surface only the bounce term varies. A medium instead accumulates the full free-flight sample.
 export struct RayRadianceSum
 {
@@ -59,8 +73,7 @@ export class PathIntegrator
             {
                 const auto &face = scene.instance(id.instance).triangles[std::to_underlying(id.primitive)];
                 const auto &mat = scene.material(face);
-                return mat.double_sided || mat.path_surface == PathSurface::Dielectric ? CullFace::None
-                                                                                       : CullFace::Back;
+                return mat.double_sided || mat.path.type == PathSurface::Dielectric ? CullFace::None : CullFace::Back;
             });
         targets_ = std::make_shared<DirectionTargets>(
             scene.instances(),
@@ -93,23 +106,20 @@ export class PathIntegrator
         rectangles_ = std::move(rectangles);
     }
 
-    [[nodiscard]] LinearColor radiance(const Ray &ray, RayInterval interval, std::optional<PathHit> *record = nullptr,
-                                       std::uint64_t pixel = 0,
-                                       AreaLightPattern pattern = AreaLightPattern::ShiftedHalton,
-                                       std::stop_token stop = {}, PathSampling sampling = {},
-                                       std::optional<MediumHit> *medium_record = nullptr) const
+    [[nodiscard]] LinearColor radiance(const Ray &ray, RayInterval interval, PathTraceOptions options = {},
+                                       PathTraceDiagnostics diagnostics = {}) const
     {
         RayRadianceSum sum;
-        return accumulate(ray, interval, sum, 0, sampling, pixel, pattern, stop, record, medium_record);
+        return accumulate(ray, interval, sum, 0, options, diagnostics);
     }
 
     // Append [first, sampling.samples) to the sum for this same ray and return the mean over the full prefix.
     [[nodiscard]] LinearColor accumulate(const Ray &ray, RayInterval interval, RayRadianceSum &prefix,
-                                         std::uint32_t first, PathSampling sampling, std::uint64_t pixel,
-                                         AreaLightPattern pattern, std::stop_token stop,
-                                         std::optional<PathHit> *record = nullptr,
-                                         std::optional<MediumHit> *medium_record = nullptr) const
+                                         std::uint32_t first, PathTraceOptions options,
+                                         PathTraceDiagnostics diagnostics = {}) const
     {
+        auto &[sampling, pixel, pattern, stop] = options;
+        const auto [record, medium_record] = diagnostics;
         if (first >= sampling.samples)
         {
             throw std::invalid_argument("Path sample range must be nonempty");
@@ -229,9 +239,9 @@ export class PathIntegrator
                     SurfaceRayOrigin{sphere.shape, n, ray.time},
                     back ? n * -1 : n,
                     back,
-                    mat.path_surface,
-                    mat.ior,
-                    mat.fuzz};
+                    mat.path.type,
+                    mat.path.ior,
+                    mat.path.fuzz};
         }
         const auto [id, weights, gradients] = hit.surface.triangle();
         const auto &instance = scene_.instance(id.instance);
@@ -247,9 +257,9 @@ export class PathIntegrator
                 SurfaceRayOrigin{instance, face, weights, ray.time},
                 scene_.shading_normal(instance, face, weights, gradients, back),
                 back,
-                mat.path_surface,
-                mat.ior,
-                mat.fuzz};
+                mat.path.type,
+                mat.path.ior,
+                mat.path.fuzz};
     }
 
     [[nodiscard]] Vec3 direct_light(const Interaction &surface, const Ray &ray, std::uint64_t pixel,
@@ -264,8 +274,8 @@ export class PathIntegrator
         for (const auto &[index, rectangle] : rectangles_)
         {
             auto *light_record = first ? &first->lights.emplace_back() : nullptr;
-            const Vec3 contribution = rectangle.evaluate(surface.origin, brdf, pixel, blockers_.get(), pattern,
-                                                         light_record, stop, scene_.media);
+            const Vec3 contribution = rectangle.evaluate(
+                surface.origin, brdf, {pixel, pattern, stop, blockers_.get(), scene_.media}, light_record);
             direct = direct + contribution;
             if (light_record)
             {

@@ -18,7 +18,7 @@ void check_sloped_receiver()
         for (int j = 1; i + j < 32; ++j)
         {
             const Vec3 point = face.position_at({(32 - i - j) / 32.0, i / 32.0, j / 32.0});
-            if (map.visibility(point, normal, true) != 1.0)
+            if (map.transmittance(point, normal, true) != Vec3{1, 1, 1})
             {
                 throw std::runtime_error(std::format("PCF self-shadow on tilted receiver at ({}, {})", i, j));
             }

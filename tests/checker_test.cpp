@@ -51,8 +51,8 @@ void check_material(SceneConfig config)
         {
             const Ray ray{sphere.shape.center_at(time) + Vec3{0, 0, 3 * side}, {0, 0, -side}, time};
             std::optional<PathHit> hit;
-            const auto color =
-                integrator.radiance(ray, {0, 6}, &hit, 0, AreaLightPattern::Center, {}, {.max_bounces = 1});
+            const auto color = integrator.radiance(
+                ray, {0, 6}, {.sampling = {.max_bounces = 1}, .pattern = AreaLightPattern::Center}, {&hit});
             // At the two poles on the Z axis, floor(+/-1.25 / 0.5) is either 2 or -3.
             const Vec3 tint = side > 0 ? Vec3{0.8, 0.72, 0.54} : Vec3{0.035, 0.22, 0.18};
             const Vec3 expected = component_product(sphere.albedo, tint);

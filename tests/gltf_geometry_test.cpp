@@ -1,3 +1,5 @@
+#include "support/ray_reference.hpp"
+
 import std;
 import formlight.gltf;
 import formlight.preview;
@@ -9,10 +11,12 @@ namespace
 bool check_lit_box(const formlight::GltfScene &scene)
 {
     using namespace formlight;
-    const auto view = frame_scene(scene, {64, 48});
-    const auto base = render_preview(scene, view);
+    const auto bounds = scene.bounds();
+    const auto view =
+        frame_bounds(bounds, bounds, {64, 48}, CameraSettings{}.vertical_fov_degrees * std::numbers::pi / 180);
+    const auto base = PreviewRenderer{scene}.render(view);
     const DirectionalLighting lighting{DirectionalLight{{-2, 2, 1}}};
-    const auto lit = render_preview(scene, view, lighting);
+    const auto lit = PreviewRenderer{scene, lighting}.render(view);
     const auto check_face = [&](Vec3 normal)
     {
         const auto point = view.camera.project(normal * 0.5).value().image;
@@ -53,25 +57,26 @@ bool check_area_light()
     const MeshInstance floor{InstanceId{0}, mesh};
     const SurfaceRayOrigin receiver{floor, mesh.front(), {0.25, 0.5, 0.25}};
     const MetallicRoughnessBrdf metal{{{0.75f, 0.375f, 0.125f}, {}, 1, 0.5}, up, up};
+    const AreaLighting area{light, {16, 7}};
     // Adjacent pixels on this flat receiver should both see the unit-weight light center during navigation.
     for (const auto pixel : {40u, 41u})
     {
-        std::vector<LightSample> samples;
+        DiagnosticLight record{};
         const auto color =
-            sample_area_light(light, receiver, metal, {16, 7}, pixel, {}, AreaLightPattern::Center, &samples);
+            area.evaluate(receiver, metal, {.pixel = pixel, .pattern = AreaLightPattern::Center}, &record);
         // At normal incidence the GGX lobe returns four times the metal's base RGB under this light.
         const auto error = abs_components(color - Vec3{3, 1.5, 0.5});
-        if (samples.size() != 1 || samples.front().position != center || std::max({error.x, error.y, error.z}) > 1e-12)
+        if (record.samples.size() != 1 || record.samples.front().position != center ||
+            std::max({error.x, error.y, error.z}) > 1e-12)
         {
             std::cerr << "Navigation samples must hit the same rectangle center at every pixel\n";
             return false;
         }
     }
     const MetallicRoughnessBrdf white_metal{{{1, 1, 1}, {}, 1, 1}, up, up};
-    std::vector<LightSample> samples;
-    const auto unobstructed =
-        sample_area_light(light, receiver, white_metal, {16, 7}, 0, {}, AreaLightPattern::ShiftedHalton, &samples);
-    for (const auto &sample : samples)
+    DiagnosticLight record{};
+    const auto unobstructed = area.evaluate(receiver, white_metal, {}, &record);
+    for (const auto &sample : record.samples)
     {
         // For F0 = 1, roughness = 1 and V = N, the BRDF times N.L reduces to c / (2 pi (1 + c)).
         const auto incident = light.incident(receiver.position(), sample.position.value());
@@ -86,8 +91,8 @@ bool check_area_light()
     const auto with_panel = [&](double height)
     {
         const std::array panels{MeshInstance{InstanceId{1}, mesh, {Basis3{}, {0, height, 0}}}};
-        const TriangleBvh blockers{panels};
-        return sample_area_light(light, receiver, white_metal, {16, 7}, 0, &blockers);
+        const SurfaceBvh blockers{panels};
+        return area.evaluate(receiver, white_metal, {.blockers = &blockers});
     };
     if (!(unobstructed.x > 0 && with_panel(1) == Vec3{} && with_panel(3) == unobstructed))
     {
@@ -124,7 +129,7 @@ bool check_ground_shadow(formlight::GltfScene &scene)
                                   .vertical_fov_radians = std::numbers::pi / 3},
                                  {128, 128}};
     const PreviewView view{overhead, {1, 6}};
-    const auto lit = render_preview(scene, view, DirectionalLighting{});
+    const auto lit = PreviewRenderer{scene, DirectionalLighting{}}.render(view);
     const auto check = [&](const ColorImage &shadowed, Vec3 world, bool blocked)
     {
         const auto p = overhead.project(world).value().image;
@@ -136,7 +141,7 @@ bool check_ground_shadow(formlight::GltfScene &scene)
     // At floor height the top of the unit box projects by (-1/4, 0, -3/4).
     for (const auto method : {ShadowMethod::Map, ShadowMethod::Ray})
     {
-        const auto shadowed = render_preview(scene, view, DirectionalLighting{.shadows = method});
+        const auto shadowed = PreviewRenderer{scene, DirectionalLighting{.shadows = method}}.render(view);
         if (!check(shadowed, {0, -0.5, -0.55}, true) || !check(shadowed, {0, -0.5, -0.8}, true) ||
             !check(shadowed, {0, -0.5, -1.45}, false) || !check(shadowed, {0, 0.5, 0}, false))
         {
@@ -167,7 +172,8 @@ bool check_ground_shadow(formlight::GltfScene &scene)
         }
     }
     const AreaLighting area{RectangleLight{{0, 2.5, 1.5}, {1, 0, 0}, {0, 0, 1}, 240}, {64, 7}};
-    const auto frame = render_preview(scene, view, area);
+    const PreviewRenderer area_renderer{scene, area};
+    const auto frame = area_renderer.render(view);
     auto unshadowed = area;
     unshadowed.shadows = false;
     struct Probe
@@ -180,7 +186,7 @@ bool check_ground_shadow(formlight::GltfScene &scene)
     {
         const auto p = overhead.project({0, -0.5, z}).value().image;
         const PixelCoord pixel{static_cast<int>(p.x), static_cast<int>(p.y)};
-        const auto report = diagnose_pixel(scene, view, pixel, area);
+        const auto report = area_renderer.diagnose(view, pixel);
         const auto &sample = report.samples.at(0);
         const auto &floor = scene.instances().back();
         if (!sample.surface || sample.surface->hit.surface.id.instance != floor.id ||
@@ -209,7 +215,7 @@ bool check_ground_shadow(formlight::GltfScene &scene)
         const auto color = frame[pixel.y, pixel.x];
         if (min_blocked != max_blocked)
         {
-            const auto full = diagnose_pixel(scene, view, pixel, unshadowed).color.r;
+            const auto full = PreviewRenderer{scene, unshadowed}.diagnose(view, pixel).color.r;
             if (!(color.r > 0.3f * full && color.r < 0.7f * full))
             {
                 std::cerr << "Expected partial light at the edge of the box shadow\n";
@@ -262,7 +268,7 @@ auto main(int argc, char **argv) -> int
                                extent};
     std::vector<std::optional<RasterHit>> pixels(extent.width * extent.height);
     const VisibilityBuffer buffer{pixels.data(), extent.height, extent.width};
-    const auto image = render_preview(*scene, {camera, {1, 4}});
+    const auto image = PreviewRenderer{*scene}.render({camera, {1, 4}});
     for (const auto &triangle : RasterTriangle::prepare(camera, instances, {1, 4}))
     {
         triangle.rasterize(buffer);
@@ -273,7 +279,7 @@ auto main(int argc, char **argv) -> int
         {
             const auto point = pixel_center(x, y);
             const auto ray = camera.ray_for_sample(point);
-            const auto hit = intersect(ray, instances, {0, std::numeric_limits<double>::infinity()});
+            const auto hit = test::intersect(ray, instances, {0, std::numeric_limits<double>::infinity()});
             const auto &pixel = buffer[y, x];
             const bool visible = x >= 26 && x < 38 && y >= 18 && y < 30;
             if (pixel.has_value() != visible || hit.has_value() != visible)
